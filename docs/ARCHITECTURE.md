@@ -12,7 +12,9 @@ This avoids three common failure modes: treating ad-platform-reported revenue as
 
 - React 19, TypeScript, Vite, Tailwind, and shadcn/ui provide the product interface and PWA.
 - Hono and tRPC expose validated application APIs; REST is used for ingestion, health, OAuth, and non-tRPC callers.
-- The hosted preview uses MySQL/Drizzle. Production PostgreSQL migrations and Python persistence exist, but the web CRUD adapter still requires a PostgreSQL port before production cutover.
+- PostgreSQL/Drizzle is the only application control-plane database in hosted and self-hosted environments. `DATABASE_URL` values that are not PostgreSQL are rejected deliberately.
+- Every tRPC procedure runs inside a system or tenant transaction on one pooled connection. `AsyncLocalStorage` binds queries to that transaction; nested onboarding work uses savepoints so uncommitted workspace rows remain visible and outer identity context is restored.
+- Tenant transactions set `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters. System transactions do not bypass RLS; narrowly scoped `SECURITY DEFINER` functions handle identity, onboarding, published-dashboard discovery, and API-token discovery only.
 - Keycloak provides self-hosted OIDC. Hosted preview authentication uses Kimi OAuth.
 - APISIX terminates external traffic, verifies OIDC, rate-limits requests, and replaces tenant headers from verified claims. open-appsec protects the gateway.
 - Dapr supplies scoped Kafka pub/sub and Redis state components. Direct service clients remain where deterministic ledger and event semantics require them.
@@ -105,4 +107,4 @@ TypeScript is used for the product shell and hosted application adapter. This do
 
 ## Production boundary
 
-Deployment files describe the production target, but static configuration is not evidence of a live cluster. Production caller wiring and target-server PostgreSQL roles, live OIDC/gateway integration, real object storage, provider credentials, heavy lakehouse jobs, and clean-runner CI remain explicit acceptance gates in `VERIFICATION.md`.
+Deployment files describe the production target, but static configuration is not evidence of a live cluster. Target-server PostgreSQL roles and RLS, live OIDC/gateway integration, real object storage, provider credentials, heavy lakehouse jobs, and clean-runner CI remain explicit acceptance gates in `VERIFICATION.md`.

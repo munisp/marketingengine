@@ -4,7 +4,7 @@
 
 The manifests are a production target and validation source, not evidence of a deployed cluster. Vendor files under `deploy/vendors/` are deployment profiles: pin official chart/operator versions and reconcile profile keys against those exact versions before installation. No live Kubernetes, APISIX, Keycloak, Mojaloop, or lakehouse deployment has been certified here.
 
-**Persistence boundary:** the hosted web preview continues to require MySQL. Production PostgreSQL callers use the separately tested `withPostgresTenant` adapter; do not point the preview connection at PostgreSQL. Live target-server wiring and role acceptance are still required before calling the production control plane deployed.
+**Persistence boundary:** every application runtime requires PostgreSQL. There is no MySQL schema, driver, or alternate application path. Hosted previews must receive a valid PostgreSQL `DATABASE_URL` through their runtime environment; older MySQL settings are intentionally rejected. Live target-server role and RLS acceptance are still required before calling the production control plane deployed.
 
 ## Prerequisites
 
@@ -30,7 +30,7 @@ For gateway-managed browser SSO, build the web client with `VITE_AUTH_MODE=keycl
 
 Create secrets through the cluster secret manager, using the names referenced by the manifests:
 
-- `marketing-control-plane`: hosted-preview web `database-url`; production PostgreSQL callers use their own runtime DSN.
+- `marketing-control-plane`: application PostgreSQL `database-url` using the restricted runtime role.
 - `marketing-postgres`: allocator `dsn`.
 - `marketing-kimi`: optional `api-key` and `base-url`.
 - `kafka-client`: SASL `username` and `password`.
@@ -44,18 +44,21 @@ Also set APISIX environment secrets `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OID
 
 ## PostgreSQL
 
-Apply migrations in order with a migration role:
+Apply all five migrations in order with a migration role, then grant the separately created runtime role its required table, sequence, and function access:
 
 ```bash
 for file in deploy/postgres/migrations/*.sql; do
   psql "$POSTGRES_DSN" --set=ON_ERROR_STOP=1 --file="$file"
 done
+psql "$POSTGRES_DSN" --set=ON_ERROR_STOP=1 --file=deploy/postgres/runtime-grants.sql
 npm run test:postgres
 ```
 
-Create separate migration, runtime, and allocator roles. Do not give runtime roles `BYPASSRLS`. Production CRUD uses `withPostgresTenant(pool, tenant, work)` from `api/queries/postgres.ts`; it holds one pooled connection, starts a transaction, sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and rolls back on failure. The 22-table Drizzle mapping is in `db/pg-schema.ts`.
+Create separate migration, `marketing_runtime`, and allocator roles through the environment's role/secret manager before applying the grant script. `marketing_runtime` must be a login role for the application but must not be a superuser, table owner, or `BYPASSRLS` role. The grant script intentionally does not create the role or assign a password.
 
-The application test suite executes adapter CRUD, upsert, shared-cost, tenant-isolation, and quarantine checks against the real migrations. Test tenant isolation again with the real target role hierarchy after applying to the target server; PGlite verification does not replace that environment test.
+The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 22-table Drizzle mapping is in `db/pg-schema.ts`.
+
+Configure the application's `DATABASE_URL` with the restricted PostgreSQL runtime role. Other URL schemes are rejected before a pool is created. The application integration suite covers real tRPC/REST calls, onboarding, nested savepoints, scoped token ingestion, published embeds, and complete demo seeding through the PostgreSQL wire protocol. Repeat migration, grants, CRUD, upsert, shared-cost, tenant-isolation, and quarantine checks with the real target role hierarchy; local PGlite verification does not replace that environment test.
 
 ## Gateway and identity
 
@@ -112,7 +115,7 @@ Deploy OpenSearch, Wazuh, and OpenCTI in the security namespace. Configure authe
 ## Acceptance checklist
 
 - All CI jobs pass on a clean checkout, including Go and Rust.
-- Production PostgreSQL adapter tenant tests pass, and target-server callers use `withPostgresTenant` without bypassing RLS.
+- Application tRPC/REST tenant tests pass against PostgreSQL, and target-server calls use tenant/system transaction wrappers without bypassing RLS.
 - Real Keycloak/APISIX/open-appsec SSO, bearer, claim, and spoofing tests pass.
 - Real object-storage upload/read/delete passes and only keys persist.
 - Live Kimi structured output and quota degradation pass without a hardcoded model ID.

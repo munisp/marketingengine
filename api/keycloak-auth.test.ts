@@ -14,14 +14,10 @@ const database = vi.hoisted(() => {
     updatedAt: new Date(),
     lastSignInAt: new Date(),
   };
-  const findFirst = vi.fn(async () => user);
-  const onDuplicateKeyUpdate = vi.fn(async () => undefined);
-  const values = vi.fn(() => ({ onDuplicateKeyUpdate }));
-  const insert = vi.fn(() => ({ values }));
-  return { db: { insert, query: { users: { findFirst } } }, findFirst, values };
+  return { upsertUser: vi.fn(async () => user) };
 });
 
-vi.mock("./queries/connection", () => ({ getDb: () => database.db }));
+vi.mock("./queries/users", () => ({ upsertUser: database.upsertUser }));
 
 import { authenticateKeycloakRequest } from "./keycloak-auth";
 
@@ -80,10 +76,11 @@ describe("Keycloak authentication", () => {
   it("verifies a signed token and provisions the stable issuer/subject identity", async () => {
     const user = await authenticateKeycloakRequest(new Headers({ authorization: `Bearer ${await token()}` }));
     expect(user?.email).toBe("tenant@example.com");
-    expect(database.values).toHaveBeenCalledWith(expect.objectContaining({
+    expect(database.upsertUser).toHaveBeenCalledWith(expect.objectContaining({
       email: "tenant@example.com",
       name: "Tenant User",
       unionId: expect.stringMatching(/^keycloak_[a-f0-9]{48}$/),
+      lastSignInAt: expect.any(Date),
     }));
   });
 

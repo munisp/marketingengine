@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { apiTokens } from "@db/schema";
+import { apiTokens } from "@db/pg-schema";
 import { createRouter, authedQuery } from "./middleware";
 import { assertWorkspaceAdmin } from "./access";
 import { getDb } from "./queries/connection";
@@ -43,7 +43,7 @@ export const tokenRouter = createRouter({
       tokenHash: minted.tokenHash,
       scopes: input.scopes,
       expiresAt,
-    }).$returningId();
+    }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: "api_token.created", entityType: "api_token", entityId: id, metadata: { scopes: input.scopes } });
     return { id, token: minted.token, prefix: minted.prefix, notice: "Copy this token now. Only its SHA-256 hash is stored; it cannot be shown again." };
   }),
@@ -52,7 +52,7 @@ export const tokenRouter = createRouter({
     await assertWorkspaceAdmin(ctx, input.workspaceId);
     const result = await getDb().update(apiTokens).set({ revokedAt: new Date() })
       .where(and(eq(apiTokens.id, input.tokenId), eq(apiTokens.workspaceId, input.workspaceId)));
-    if (result[0].affectedRows === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Token not found" });
+    if (result.rowCount === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Token not found" });
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: "api_token.revoked", entityType: "api_token", entityId: input.tokenId });
     return { ok: true };
   }),

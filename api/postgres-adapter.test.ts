@@ -26,11 +26,9 @@ beforeAll(async () => {
   for (const file of readdirSync("deploy/postgres/migrations").sort()) {
     await client.exec(readFileSync(`deploy/postgres/migrations/${file}`, "utf8"));
   }
+  await client.exec("CREATE ROLE marketing_runtime NOLOGIN");
+  await client.exec(readFileSync("deploy/postgres/runtime-grants.sql", "utf8"));
   await client.exec(`
-    CREATE ROLE marketing_runtime NOLOGIN;
-    GRANT USAGE ON SCHEMA public TO marketing_runtime;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO marketing_runtime;
-    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO marketing_runtime;
     INSERT INTO users (id, union_id, email) VALUES
       (1, 'tenant-one-owner', 'one@example.com'),
       (2, 'tenant-two-owner', 'two@example.com');

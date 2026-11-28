@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { agentRuns, campaigns, creatives, swipeItems, users } from "@db/schema";
+import { agentRuns, campaigns, creatives, swipeItems, users } from "@db/pg-schema";
 import { createRouter, authedQuery, publicQuery } from "./middleware";
 import { assertWorkspaceRead, assertWorkspaceWrite } from "./access";
 import { getDb } from "./queries/connection";
@@ -14,25 +14,23 @@ export const creativeRouter = createRouter({
   list: publicQuery.input(workspaceInput).query(async ({ ctx, input }) => {
     await assertWorkspaceRead(ctx, input.workspaceId);
     const db = getDb();
-    const [creativeRows, swipeRows, runRows] = await Promise.all([
-      db.select({ creative: creatives, campaignName: campaigns.name, ownerName: users.name })
-        .from(creatives)
-        .leftJoin(campaigns, eq(campaigns.id, creatives.campaignId))
-        .leftJoin(users, eq(users.id, creatives.ownerId))
-        .where(eq(creatives.workspaceId, input.workspaceId))
-        .orderBy(desc(creatives.updatedAt)),
-      db.select({ item: swipeItems, creatorName: users.name })
-        .from(swipeItems)
-        .innerJoin(users, eq(users.id, swipeItems.createdBy))
-        .where(eq(swipeItems.workspaceId, input.workspaceId))
-        .orderBy(desc(swipeItems.createdAt)),
-      db.select({ run: agentRuns, creatorName: users.name })
-        .from(agentRuns)
-        .innerJoin(users, eq(users.id, agentRuns.createdBy))
-        .where(eq(agentRuns.workspaceId, input.workspaceId))
-        .orderBy(desc(agentRuns.createdAt))
-        .limit(50),
-    ]);
+    const creativeRows = await db.select({ creative: creatives, campaignName: campaigns.name, ownerName: users.name })
+      .from(creatives)
+      .leftJoin(campaigns, eq(campaigns.id, creatives.campaignId))
+      .leftJoin(users, eq(users.id, creatives.ownerId))
+      .where(eq(creatives.workspaceId, input.workspaceId))
+      .orderBy(desc(creatives.updatedAt));
+    const swipeRows = await db.select({ item: swipeItems, creatorName: users.name })
+      .from(swipeItems)
+      .innerJoin(users, eq(users.id, swipeItems.createdBy))
+      .where(eq(swipeItems.workspaceId, input.workspaceId))
+      .orderBy(desc(swipeItems.createdAt));
+    const runRows = await db.select({ run: agentRuns, creatorName: users.name })
+      .from(agentRuns)
+      .innerJoin(users, eq(users.id, agentRuns.createdBy))
+      .where(eq(agentRuns.workspaceId, input.workspaceId))
+      .orderBy(desc(agentRuns.createdAt))
+      .limit(50);
     return { creatives: creativeRows, swipe: swipeRows, runs: runRows };
   }),
 
@@ -59,7 +57,7 @@ export const creativeRouter = createRouter({
       status: "draft",
       concept: { origin: "human_brief", mediaGenerated: false },
       rightsStatus: "unknown",
-    }).$returningId();
+    }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: "creative.created", entityType: "creative", entityId: id });
     return { id };
   }),
@@ -89,7 +87,7 @@ export const creativeRouter = createRouter({
       landingMatchScore: input.landingMatchScore,
       reviewNotes: input.reviewNotes,
     }).where(and(eq(creatives.id, input.creativeId), eq(creatives.workspaceId, input.workspaceId)));
-    if (result[0].affectedRows === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Creative not found" });
+    if (result.rowCount === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Creative not found" });
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: "creative.reviewed", entityType: "creative", entityId: input.creativeId, metadata: { status: input.status, rightsStatus: input.rightsStatus } });
     return { ok: true };
   }),
@@ -114,7 +112,7 @@ export const creativeRouter = createRouter({
       notes: input.notes || null,
       performanceNote: input.performanceNote || "No performance claim recorded.",
       rightsNote: input.rightsNote,
-    }).$returningId();
+    }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: "swipe.created", entityType: "swipe_item", entityId: id });
     return { id };
   }),
@@ -126,7 +124,7 @@ export const creativeRouter = createRouter({
     await assertWorkspaceWrite(ctx, input.workspaceId);
     const result = await getDb().update(swipeItems).set({ isFavorite: input.favorite })
       .where(and(eq(swipeItems.id, input.itemId), eq(swipeItems.workspaceId, input.workspaceId)));
-    if (result[0].affectedRows === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Swipe item not found" });
+    if (result.rowCount === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Swipe item not found" });
     return { ok: true };
   }),
 });

@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { approvals, campaigns, memberships, users } from "@db/schema";
+import { approvals, campaigns, memberships, users } from "@db/pg-schema";
 import { createRouter, authedQuery, publicQuery } from "./middleware";
 import { assertWorkspaceAdmin, assertWorkspaceRead, assertWorkspaceWrite } from "./access";
 import { getDb } from "./queries/connection";
@@ -12,15 +12,13 @@ const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 export const approvalRouter = createRouter({
   list: publicQuery.input(workspaceInput).query(async ({ ctx, input }) => {
     await assertWorkspaceRead(ctx, input.workspaceId);
-    const [rows, people] = await Promise.all([
-      getDb().select({ approval: approvals, campaignName: campaigns.name, isBrand: campaigns.isBrand })
-        .from(approvals).leftJoin(campaigns, eq(campaigns.id, approvals.campaignId))
-        .where(eq(approvals.workspaceId, input.workspaceId)).orderBy(desc(approvals.createdAt)).limit(100),
-      getDb().select({ id: users.id, name: users.name })
-        .from(memberships)
-        .innerJoin(users, eq(users.id, memberships.userId))
-        .where(eq(memberships.workspaceId, input.workspaceId)),
-    ]);
+    const rows = await getDb().select({ approval: approvals, campaignName: campaigns.name, isBrand: campaigns.isBrand })
+      .from(approvals).leftJoin(campaigns, eq(campaigns.id, approvals.campaignId))
+      .where(eq(approvals.workspaceId, input.workspaceId)).orderBy(desc(approvals.createdAt)).limit(100);
+    const people = await getDb().select({ id: users.id, name: users.name })
+      .from(memberships)
+      .innerJoin(users, eq(users.id, memberships.userId))
+      .where(eq(memberships.workspaceId, input.workspaceId));
     const names = new Map(people.map((person) => [person.id, person.name]));
     return rows.map((row) => ({
       ...row,
@@ -71,7 +69,7 @@ export const approvalRouter = createRouter({
       spendImpact: input.spendImpact.toFixed(2),
       validateOnly: true,
       status: "pending",
-    }).$returningId();
+    }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "approval.requested", entityType: "approval", entityId: id, metadata: { actionType: input.actionType, validateOnly: true } });
     return { id, validateOnly: true };
   }),

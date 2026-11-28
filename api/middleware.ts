@@ -3,6 +3,7 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import type { TrpcContext } from "./context";
 import { log } from "./lib/logger";
+import { withSystemTransaction, withTenantTransaction } from "./queries/connection";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
@@ -27,8 +28,22 @@ const t = initTRPC.context<TrpcContext>().create({
   },
 });
 
+const withControlPlaneTransaction = t.middleware(async ({ ctx, getRawInput, next }) => {
+  const rawInput = await getRawInput();
+  const candidate = typeof rawInput === "object" && rawInput !== null && "workspaceId" in rawInput
+    ? rawInput.workspaceId
+    : undefined;
+  if (typeof candidate === "number" && Number.isSafeInteger(candidate) && candidate > 0) {
+    return withTenantTransaction(
+      { workspaceId: candidate, userId: ctx.user?.id ?? null },
+      next,
+    );
+  }
+  return withSystemTransaction(ctx.user?.id ?? null, next);
+});
+
 export const createRouter = t.router;
-export const publicQuery = t.procedure;
+export const publicQuery = t.procedure.use(withControlPlaneTransaction);
 
 const requireAuth = t.middleware(async (opts) => {
   const { ctx, next } = opts;
@@ -58,5 +73,5 @@ function requireRole(role: string) {
   });
 }
 
-export const authedQuery = t.procedure.use(requireAuth);
+export const authedQuery = t.procedure.use(requireAuth).use(withControlPlaneTransaction);
 export const adminQuery = authedQuery.use(requireRole("admin"));

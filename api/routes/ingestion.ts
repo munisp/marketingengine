@@ -3,7 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { apiTokens } from "@db/schema";
+import { apiTokens } from "@db/pg-schema";
 import { costRowSchema } from "@contracts/costs";
 import { warehouseSchema } from "@contracts/catalog";
 import { toUtcDate } from "@contracts/analytics";
@@ -11,7 +11,7 @@ import { ingestMetricRows } from "../ingestion";
 import { ingestCostRows } from "../cost-ingestion";
 import { authenticateBearer } from "../token-auth";
 import { getAnalytics } from "../analytics";
-import { getDb } from "../queries/connection";
+import { getDb, withTenantTransaction } from "../queries/connection";
 
 const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
   const parsed = toUtcDate(value);
@@ -56,14 +56,20 @@ ingestionRoutes.post("/metrics", bodyLimit({ maxSize: 5 * 1024 * 1024, onError: 
   const token = await authenticateBearer(c.req.header("authorization"), parsed.data.workspaceId, "metrics:write");
   if (!token) return c.json({ error: "A valid workspace token with metrics:write scope is required" }, 401);
   try {
-    const result = await ingestMetricRows({
-      workspaceId: parsed.data.workspaceId,
-      campaignId: parsed.data.campaignId,
-      actorId: token.userId,
-      source: "api",
-      rows: parsed.data.rows.map((row) => ({ ...row, ltvRevenue: row.ltvRevenue ?? row.revenue })),
-    });
-    await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
+    const result = await withTenantTransaction(
+      { workspaceId: parsed.data.workspaceId, userId: token.userId },
+      async () => {
+        const ingestion = await ingestMetricRows({
+          workspaceId: parsed.data.workspaceId,
+          campaignId: parsed.data.campaignId,
+          actorId: token.userId,
+          source: "api",
+          rows: parsed.data.rows.map((row) => ({ ...row, ltvRevenue: row.ltvRevenue ?? row.revenue })),
+        });
+        await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
+        return ingestion;
+      },
+    );
     return c.json(result, 200);
   } catch (error) {
     const failure = httpError(error);
@@ -77,14 +83,20 @@ ingestionRoutes.post("/costs", bodyLimit({ maxSize: 5 * 1024 * 1024, onError: (c
   const token = await authenticateBearer(c.req.header("authorization"), parsed.data.workspaceId, "costs:write");
   if (!token) return c.json({ error: "A valid workspace token with costs:write scope is required" }, 401);
   try {
-    const result = await ingestCostRows({
-      workspaceId: parsed.data.workspaceId,
-      campaignId: parsed.data.campaignId,
-      actorId: token.userId,
-      source: "api",
-      rows: parsed.data.rows,
-    });
-    await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
+    const result = await withTenantTransaction(
+      { workspaceId: parsed.data.workspaceId, userId: token.userId },
+      async () => {
+        const ingestion = await ingestCostRows({
+          workspaceId: parsed.data.workspaceId,
+          campaignId: parsed.data.campaignId,
+          actorId: token.userId,
+          source: "api",
+          rows: parsed.data.rows,
+        });
+        await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
+        return ingestion;
+      },
+    );
     return c.json(result, 200);
   } catch (error) {
     const failure = httpError(error);
@@ -123,16 +135,18 @@ ingestionRoutes.post("/mcp", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.b
   const workspaceId = typeof toolArguments.workspaceId === "number" ? toolArguments.workspaceId : 0;
   const token = await authenticateBearer(c.req.header("authorization"), workspaceId, "analytics:read");
   if (!token) return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32001, message: "Valid analytics:read token required" } }, 401);
-  if (request.params.name === "warehouse.explore_schema") {
-    await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
-    return reply({ content: [{ type: "text", text: JSON.stringify({ tables: warehouseSchema, arbitrarySql: false }) }] });
-  }
-  if (request.params.name === "warehouse.query") {
-    const range = z.object({ start: calendarDate, end: calendarDate }).safeParse(toolArguments);
-    if (!range.success) return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "Valid start and end dates required" } }, 400);
-    const analytics = await getAnalytics({ workspaceId, start: range.data.start, end: range.data.end });
-    await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
-    return reply({ content: [{ type: "text", text: JSON.stringify(analytics) }] });
-  }
-  return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "Unknown tool" } }, 404);
+  return withTenantTransaction({ workspaceId, userId: token.userId }, async () => {
+    if (request.params.name === "warehouse.explore_schema") {
+      await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
+      return reply({ content: [{ type: "text", text: JSON.stringify({ tables: warehouseSchema, arbitrarySql: false }) }] });
+    }
+    if (request.params.name === "warehouse.query") {
+      const range = z.object({ start: calendarDate, end: calendarDate }).safeParse(toolArguments);
+      if (!range.success) return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "Valid start and end dates required" } }, 400);
+      const analytics = await getAnalytics({ workspaceId, start: range.data.start, end: range.data.end });
+      await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
+      return reply({ content: [{ type: "text", text: JSON.stringify(analytics) }] });
+    }
+    return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "Unknown tool" } }, 404);
+  });
 });

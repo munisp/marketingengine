@@ -2,7 +2,7 @@ import { generateObject } from "ai";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { agentRuns } from "@db/schema";
+import { agentRuns } from "@db/pg-schema";
 import { addUtcDays, toDateString } from "@contracts/analytics";
 import { createRouter, authedQuery } from "./middleware";
 import { assertWorkspaceWrite } from "./access";
@@ -110,7 +110,7 @@ export const agentRouter = createRouter({
       status: "running",
       input: { brief: input.brief, campaignId: input.campaignId },
       idempotencyKey,
-    }).$returningId();
+    }).returning();
 
     try {
       const { defaultModelId } = await listModels();

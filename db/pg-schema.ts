@@ -13,7 +13,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 
-// PostgreSQL production schema; db/schema.ts remains the hosted MySQL preview.
+// PostgreSQL control-plane schema for every application environment.
 const tenantId = (column = "workspace_id") => bigint(column, { mode: "number" }).notNull();
 const userId = (column = "user_id") => bigint(column, { mode: "number" }).notNull();
 const optionalUserId = (column = "user_id") => bigint(column, { mode: "number" });
@@ -40,7 +40,7 @@ export const workspaces = pgTable("workspaces", {
   slug: varchar("slug", { length: 170 }).notNull().unique(),
   brandUrl: varchar("brand_url", { length: 500 }),
   currency: varchar("currency", { length: 3 }).notNull().default("USD"),
-  attributionModel: varchar("attribution_model", { length: 20 }).notNull().default("last_click"),
+  attributionModel: varchar("attribution_model", { length: 20 }).$type<"last_click" | "first_click" | "linear">().notNull().default("last_click"),
   monthlySpendCap: money("monthly_spend_cap"),
   isDemo: boolean("is_demo").notNull().default(false),
   createdAt: createdAt(),
@@ -118,7 +118,7 @@ export const revenueEvents = pgTable("revenue_events", {
   revenue: money("revenue"),
   ltvRevenue: money("ltv_revenue"),
   isNewCustomer: boolean("is_new_customer").notNull().default(true),
-  attributionModel: varchar("attribution_model", { length: 20 }).notNull().default("last_click"),
+  attributionModel: varchar("attribution_model", { length: 20 }).$type<"last_click" | "first_click" | "linear">().notNull().default("last_click"),
   attributionWeight: decimal("attribution_weight", { precision: 7, scale: 4 }).notNull().default("1"),
   source: varchar("source", { length: 20 }).notNull().default("api"),
   createdAt: createdAt(),
@@ -170,12 +170,12 @@ export const creatives = pgTable("creatives", {
   campaignId: bigint("campaign_id", { mode: "number" }),
   ownerId: optionalUserId("owner_id"),
   title: varchar("title", { length: 220 }).notNull(),
-  format: varchar("format", { length: 20 }).notNull(),
-  status: varchar("status", { length: 20 }).notNull().default("draft"),
+  format: varchar("format", { length: 20 }).$type<"static" | "ugc" | "video" | "email" | "landing_page">().notNull(),
+  status: varchar("status", { length: 20 }).$type<"draft" | "in_review" | "approved" | "published" | "archived">().notNull().default("draft"),
   prompt: text("prompt"),
   concept: jsonb("concept").$type<Record<string, unknown>>(),
   storageKey: varchar("storage_key", { length: 512 }),
-  rightsStatus: varchar("rights_status", { length: 20 }).notNull().default("unknown"),
+  rightsStatus: varchar("rights_status", { length: 20 }).$type<"unknown" | "cleared" | "restricted">().notNull().default("unknown"),
   clarityScore: integer("clarity_score"),
   evidenceScore: integer("evidence_score"),
   distinctivenessScore: integer("distinctiveness_score"),
@@ -289,8 +289,8 @@ export const scheduledJobs = pgTable("scheduled_jobs", {
   workspaceId: tenantId(),
   createdBy: userId("created_by"),
   name: varchar("name", { length: 180 }).notNull(),
-  kind: varchar("kind", { length: 40 }).notNull(),
-  frequency: varchar("frequency", { length: 20 }).notNull(),
+  kind: varchar("kind", { length: 40 }).$type<"performance_snapshot" | "warehouse_sync" | "creative_review">().notNull(),
+  frequency: varchar("frequency", { length: 20 }).$type<"hourly" | "daily" | "weekly">().notNull(),
   enabled: boolean("enabled").notNull().default(true),
   config: jsonb("config").$type<Record<string, unknown>>(),
   lastRunAt: timestamp("last_run_at", { withTimezone: true }),
@@ -373,3 +373,5 @@ export type Membership = typeof memberships.$inferSelect;
 export type Campaign = typeof campaigns.$inferSelect;
 export type Creative = typeof creatives.$inferSelect;
 export type Approval = typeof approvals.$inferSelect;
+export type Dashboard = typeof dashboards.$inferSelect;
+export type ApiToken = typeof apiTokens.$inferSelect;

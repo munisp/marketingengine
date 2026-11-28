@@ -7,7 +7,7 @@ import {
   performanceDaily,
   revenueEvents,
   users,
-} from "@db/schema";
+} from "@db/pg-schema";
 import {
   inclusiveDays,
   previousPeriod,
@@ -113,36 +113,36 @@ export async function getAnalytics(filter: AnalyticsFilter) {
     between(performanceDaily.date, previous.start, filter.end),
     inArray(performanceDaily.campaignId, campaignIds),
   ];
-  const [performanceRows, revenueRows, costRows, geographyRows, ownerRows] = await Promise.all([
-    db.select().from(performanceDaily).where(and(
-      eq(performanceDaily.workspaceId, filter.workspaceId),
-      ...sharedWhere,
-    )),
-    db.select().from(revenueEvents).where(and(
-      eq(revenueEvents.workspaceId, filter.workspaceId),
-      between(revenueEvents.date, previous.start, filter.end),
-      inArray(revenueEvents.campaignId, campaignIds),
-      filter.ownerId ? eq(revenueEvents.ownerId, filter.ownerId) : undefined,
-    )),
-    db.select().from(costEvents).where(and(
-      eq(costEvents.workspaceId, filter.workspaceId),
-      between(costEvents.date, previous.start, filter.end),
-      includeWorkspaceCosts
-        ? or(inArray(costEvents.campaignId, campaignIds), isNull(costEvents.campaignId))
-        : inArray(costEvents.campaignId, campaignIds),
-      filter.ownerId ? eq(costEvents.ownerId, filter.ownerId) : undefined,
-    )),
-    db.select().from(geoMetrics).where(and(
-      eq(geoMetrics.workspaceId, filter.workspaceId),
-      between(geoMetrics.date, filter.start, filter.end),
-      inArray(geoMetrics.campaignId, campaignIds),
-      filter.ownerId ? eq(geoMetrics.ownerId, filter.ownerId) : undefined,
-    )),
-    db.select({ id: users.id, name: users.name, email: users.email, role: memberships.role })
-      .from(memberships)
-      .innerJoin(users, eq(users.id, memberships.userId))
-      .where(eq(memberships.workspaceId, filter.workspaceId)),
-  ]);
+  // A request uses one node-postgres connection; queueing these reads with
+  // Promise.all is deprecated and will no longer be supported by pg.
+  const performanceRows = await db.select().from(performanceDaily).where(and(
+    eq(performanceDaily.workspaceId, filter.workspaceId),
+    ...sharedWhere,
+  ));
+  const revenueRows = await db.select().from(revenueEvents).where(and(
+    eq(revenueEvents.workspaceId, filter.workspaceId),
+    between(revenueEvents.date, previous.start, filter.end),
+    inArray(revenueEvents.campaignId, campaignIds),
+    filter.ownerId ? eq(revenueEvents.ownerId, filter.ownerId) : undefined,
+  ));
+  const costRows = await db.select().from(costEvents).where(and(
+    eq(costEvents.workspaceId, filter.workspaceId),
+    between(costEvents.date, previous.start, filter.end),
+    includeWorkspaceCosts
+      ? or(inArray(costEvents.campaignId, campaignIds), isNull(costEvents.campaignId))
+      : inArray(costEvents.campaignId, campaignIds),
+    filter.ownerId ? eq(costEvents.ownerId, filter.ownerId) : undefined,
+  ));
+  const geographyRows = await db.select().from(geoMetrics).where(and(
+    eq(geoMetrics.workspaceId, filter.workspaceId),
+    between(geoMetrics.date, filter.start, filter.end),
+    inArray(geoMetrics.campaignId, campaignIds),
+    filter.ownerId ? eq(geoMetrics.ownerId, filter.ownerId) : undefined,
+  ));
+  const ownerRows = await db.select({ id: users.id, name: users.name, email: users.email, role: memberships.role })
+    .from(memberships)
+    .innerJoin(users, eq(users.id, memberships.userId))
+    .where(eq(memberships.workspaceId, filter.workspaceId));
 
   const campaignById = new Map(campaignRows.map((campaign) => [campaign.id, campaign]));
   const factMap = new Map<string, Fact>();

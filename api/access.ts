@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
-import { memberships, workspaces } from "@db/schema";
-import type { Membership, User, Workspace } from "@db/schema";
+import { memberships, workspaces } from "@db/pg-schema";
+import type { Membership, User, Workspace } from "@db/pg-schema";
 import type { TrpcContext } from "./context";
 import { getDb } from "./queries/connection";
 

@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
-import { campaigns, costEvents } from "@db/schema";
+import { campaigns, costEvents } from "@db/pg-schema";
 import type { CostInputRow } from "@contracts/costs";
 import { toDateString, toUtcDate } from "@contracts/analytics";
 import { getDb } from "./queries/connection";
@@ -42,7 +42,8 @@ export async function ingestCostRows(input: {
         provider: row.provider,
         amount: row.amount.toFixed(2),
         source: input.source,
-      }).onDuplicateKeyUpdate({
+      }).onConflictDoUpdate({
+        target: [costEvents.workspaceId, costEvents.externalEventId],
         set: {
           campaignId: campaign?.id ?? null,
           ownerId: campaign?.ownerId ?? null,

@@ -1,5 +1,5 @@
 import type { FetchCreateContextFnOptions } from "@trpc/server/adapters/fetch";
-import type { User } from "@db/schema";
+import type { User } from "@db/pg-schema";
 import { authenticateRequest } from "./kimi/auth";
 import { authenticateKeycloakRequest } from "./keycloak-auth";
 

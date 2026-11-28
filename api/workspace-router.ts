@@ -8,11 +8,12 @@ import {
   memberships,
   users,
   workspaces,
-} from "@db/schema";
+} from "@db/pg-schema";
 import { createRouter, authedQuery, publicQuery } from "./middleware";
 import { assertUser, assertWorkspaceAdmin, assertWorkspaceRead, assertWorkspaceWrite } from "./access";
 import { ensureDemoWorkspace, ensureUserWorkspace } from "./seed";
 import { getDb } from "./queries/connection";
+import { findUserByEmailRecord, provisionWorkspaceRecord } from "./queries/identity";
 import { recordAudit } from "./audit";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
@@ -37,16 +38,16 @@ export const workspaceRouter = createRouter({
     const user = assertUser(ctx);
     const suffix = crypto.randomUUID().slice(0, 8);
     const slug = `${input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80)}-${suffix}`;
-    const [{ id }] = await getDb().insert(workspaces).values({
+    const workspace = await provisionWorkspaceRecord({
+      userId: user.id,
       name: input.name,
       slug,
       brandUrl: input.brandUrl || null,
       monthlySpendCap: "10000",
       isDemo: false,
-    }).$returningId();
-    await getDb().insert(memberships).values({ workspaceId: id, userId: user.id, role: "owner" });
-    await recordAudit({ workspaceId: id, actorId: user.id, action: "workspace.created", entityType: "workspace", entityId: id });
-    return { id };
+    });
+    if (!workspace) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Workspace provisioning failed" });
+    return { id: workspace.id };
   }),
 
   updateSettings: authedQuery.input(workspaceInput.extend({
@@ -78,10 +79,13 @@ export const workspaceRouter = createRouter({
     role: z.enum(["admin", "marketer", "analyst", "viewer"]),
   })).mutation(async ({ ctx, input }) => {
     await assertWorkspaceAdmin(ctx, input.workspaceId);
-    const user = await getDb().query.users.findFirst({ where: eq(users.email, input.email.toLowerCase()) });
+    const user = await findUserByEmailRecord(input.email.toLowerCase());
     if (!user) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This person needs to sign in once before they can be added. No invitation email was sent." });
     await getDb().insert(memberships).values({ workspaceId: input.workspaceId, userId: user.id, role: input.role })
-      .onDuplicateKeyUpdate({ set: { role: input.role } });
+      .onConflictDoUpdate({
+        target: [memberships.workspaceId, memberships.userId],
+        set: { role: input.role },
+      });
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "workspace.member_upserted", entityType: "membership", entityId: user.id, metadata: { role: input.role } });
     return { ok: true };
   }),
@@ -109,7 +113,7 @@ export const workspaceRouter = createRouter({
       access: input.access,
       status: "action_required",
       config: { credentialStatus: "not_supplied", adapter: "external_provider_required" },
-    }).$returningId();
+    }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "connection.registered", entityType: "connection", entityId: id, metadata: { provider: input.provider, status: "action_required" } });
     return { id, status: "action_required", message: "Account metadata saved. No connection test ran; provider credentials and an adapter are still required." };
   }),
@@ -137,7 +141,7 @@ export const workspaceRouter = createRouter({
       channel: input.channel,
       dailyBudget: input.dailyBudget.toFixed(2),
       status: "draft",
-    }).$returningId();
+    }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "campaign.created", entityType: "campaign", entityId: id });
     return { id };
   }),

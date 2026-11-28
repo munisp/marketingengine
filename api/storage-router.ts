@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { creatives, storedFiles } from "@db/schema";
+import { creatives, storedFiles } from "@db/pg-schema";
 import { createRouter, authedQuery } from "./middleware";
 import { assertWorkspaceRead, assertWorkspaceWrite } from "./access";
 import { getDb } from "./queries/connection";
@@ -75,7 +75,7 @@ export const storageRouter = createRouter({
         fileName: input.name,
         size: saved.size,
         contentType: saved.contentType,
-      }).$returningId();
+      }).returning();
       if (input.creativeId) {
         await getDb().update(creatives).set({ storageKey: saved.key })
           .where(and(eq(creatives.id, input.creativeId), eq(creatives.workspaceId, input.workspaceId)));

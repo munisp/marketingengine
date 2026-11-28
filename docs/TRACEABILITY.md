@@ -26,7 +26,7 @@ Status meanings:
 | Human creator coordination | Brief, delivery, rights, review, creator-cost records | Implemented locally |
 | Creative-director review persistence | Structured Kimi review workflow and creative review records | Runtime-dependent |
 | Full-cost ROI | Spend, revenue, LTV, AI/media/creator/payment/infrastructure costs | Implemented |
-| Multi-tenant measurement | Workspaces, memberships, campaign owners, RLS migrations, tenant event keys | Implemented; web Postgres cutover pending |
+| Multi-tenant measurement | Workspaces, memberships, campaign owners, transaction-scoped PostgreSQL RLS, tenant event keys | Implemented |
 
 ## Graphed workflow coverage
 

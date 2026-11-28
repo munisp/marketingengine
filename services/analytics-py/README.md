@@ -24,7 +24,7 @@ Heavy Flink, Spark, Sedona, and Ray dependencies are optional targets in the Doc
 ```bash
 export TEMPORAL_ADDRESS=temporal-frontend.temporal:7233
 export TEMPORAL_NAMESPACE=default
-export POSTGRES_DSN=postgresql://marketing_allocator:...@postgres/marketing
+export POSTGRES_DSN=postgresql://marketing_allocator:REPLACE_VIA_SECRET_MANAGER@postgres/marketing
 export KUBECOST_URL=http://kubecost-cost-analyzer.kubecost:9090
 python -m marketing_analytics.create_schedules
 python -m marketing_analytics.temporal_worker

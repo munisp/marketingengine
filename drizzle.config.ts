@@ -7,9 +7,9 @@ if (!connectionString) {
 }
 
 export default defineConfig({
-  schema: "./db/schema.ts",
+  schema: "./db/pg-schema.ts",
   out: "./db/migrations",
-  dialect: "mysql",
+  dialect: "postgresql",
   dbCredentials: {
     url: connectionString,
   },

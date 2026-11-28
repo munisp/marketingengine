@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { costEvents, dashboards, ledgerTransfers, scheduledJobs, syncRuns, workspaces } from "@db/schema";
+import { costEvents, dashboards, ledgerTransfers, scheduledJobs, syncRuns, workspaces } from "@db/pg-schema";
 import { addUtcDays, toDateString } from "@contracts/analytics";
 import { costRowSchema } from "@contracts/costs";
 import { connectorCatalog, warehouseSchema } from "@contracts/catalog";
@@ -12,7 +12,8 @@ import { assertWorkspaceRead, assertWorkspaceWrite } from "./access";
 import { getAnalytics } from "./analytics";
 import { ingestMetricRows } from "./ingestion";
 import { ingestCostRows } from "./cost-ingestion";
-import { getDb } from "./queries/connection";
+import { getDb, withTenantTransaction } from "./queries/connection";
+import { findPublishedDashboardRecord } from "./queries/identity";
 import { recordAudit } from "./audit";
 
 const dateRange = {
@@ -101,7 +102,7 @@ export const dataRouter = createRouter({
       description: input.description || null,
       config: input.config,
       visibility: "workspace",
-    }).$returningId();
+    }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "dashboard.created", entityType: "dashboard", entityId: id });
     return { id };
   }),
@@ -111,7 +112,7 @@ export const dataRouter = createRouter({
     const token = crypto.randomUUID().replaceAll("-", "");
     const result = await getDb().update(dashboards).set({ visibility: "published", publishToken: token })
       .where(and(eq(dashboards.id, input.dashboardId), eq(dashboards.workspaceId, input.workspaceId)));
-    if (result[0].affectedRows === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Dashboard not found" });
+    if (result.rowCount === 0) throw new TRPCError({ code: "NOT_FOUND", message: "Dashboard not found" });
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "dashboard.published", entityType: "dashboard", entityId: input.dashboardId });
     return { token, path: `/embed/${token}` };
   }),
@@ -125,15 +126,18 @@ export const dataRouter = createRouter({
   }),
 
   embed: publicQuery.input(z.object({ token: z.string().length(32) })).query(async ({ input }) => {
-    const dashboard = await getDb().query.dashboards.findFirst({ where: and(eq(dashboards.publishToken, input.token), eq(dashboards.visibility, "published")) });
-    if (!dashboard) throw new TRPCError({ code: "NOT_FOUND", message: "Published dashboard not found" });
-    const workspace = await getDb().query.workspaces.findFirst({ where: eq(workspaces.id, dashboard.workspaceId) });
-    if (!workspace) throw new TRPCError({ code: "NOT_FOUND", message: "Workspace not found" });
-    const configuredDays = typeof dashboard.config.range === "number" ? Math.min(90, Math.max(7, dashboard.config.range)) : 30;
-    const end = addUtcDays(toDateString(new Date()), -1);
-    const start = addUtcDays(end, -(configuredDays - 1));
-    const analytics = await getAnalytics({ workspaceId: workspace.id, start, end });
-    return { dashboard, workspace: { name: workspace.name, currency: workspace.currency }, analytics };
+    const published = await findPublishedDashboardRecord(input.token);
+    if (!published) throw new TRPCError({ code: "NOT_FOUND", message: "Published dashboard not found" });
+    return withTenantTransaction({ workspaceId: published.workspaceId, userId: null }, async () => {
+      const dashboard = await getDb().query.dashboards.findFirst({ where: and(eq(dashboards.id, published.id), eq(dashboards.visibility, "published")) });
+      const workspace = await getDb().query.workspaces.findFirst({ where: eq(workspaces.id, published.workspaceId) });
+      if (!dashboard || !workspace) throw new TRPCError({ code: "NOT_FOUND", message: "Published dashboard not found" });
+      const configuredDays = typeof dashboard.config.range === "number" ? Math.min(90, Math.max(7, dashboard.config.range)) : 30;
+      const end = addUtcDays(toDateString(new Date()), -1);
+      const start = addUtcDays(end, -(configuredDays - 1));
+      const analytics = await getAnalytics({ workspaceId: workspace.id, start, end });
+      return { dashboard, workspace: { name: workspace.name, currency: workspace.currency }, analytics };
+    });
   }),
 
   jobs: publicQuery.input(workspaceInput).query(async ({ ctx, input }) => {
@@ -154,7 +158,7 @@ export const dataRouter = createRouter({
       kind: input.kind,
       frequency: input.frequency,
       nextRunAt: nextRunForFrequency(input.frequency),
-    }).$returningId();
+    }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "runtime.job_created", entityType: "scheduled_job", entityId: id, metadata: { cron: cronForFrequency(input.frequency) } });
     return { id };
   }),

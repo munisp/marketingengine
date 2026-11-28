@@ -1,36 +1,18 @@
-import { eq } from "drizzle-orm";
-import * as schema from "@db/schema";
-import type { InsertUser } from "@db/schema";
-import { getDb } from "./connection";
+import type { InsertUser, User } from "@db/pg-schema";
 import { env } from "../lib/env";
+import { withSystemTransaction } from "./connection";
+import { findUserByUnionIdRecord, provisionUserRecord } from "./identity";
 
 export async function findUserByUnionId(unionId: string) {
-  const rows = await getDb()
-    .select()
-    .from(schema.users)
-    .where(eq(schema.users.unionId, unionId))
-    .limit(1);
-  return rows.at(0);
+  return withSystemTransaction(null, () => findUserByUnionIdRecord(unionId));
 }
 
-export async function upsertUser(data: InsertUser) {
+export async function upsertUser(data: InsertUser): Promise<User> {
   const values = { ...data };
-  const updateSet: Partial<InsertUser> = {
-    lastSignInAt: new Date(),
-    ...data,
-  };
-
-  if (
-    values.role === undefined &&
-    values.unionId &&
-    values.unionId === env.ownerUnionId
-  ) {
+  if (values.role === undefined && values.unionId && values.unionId === env.ownerUnionId) {
     values.role = "admin";
-    updateSet.role = "admin";
   }
-
-  await getDb()
-    .insert(schema.users)
-    .values(values)
-    .onDuplicateKeyUpdate({ set: updateSet });
+  const user = await withSystemTransaction(null, () => provisionUserRecord(values, true));
+  if (!user) throw new Error("Unable to provision authenticated user");
+  return user;
 }

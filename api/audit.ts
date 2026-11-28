@@ -1,4 +1,4 @@
-import { auditLogs } from "@db/schema";
+import { auditLogs } from "@db/pg-schema";
 import { getDb } from "./queries/connection";
 
 export async function recordAudit(input: {

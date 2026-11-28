@@ -20,7 +20,7 @@ This repository is an implementation candidate, not a claim that every external 
 - Dashboard builder, saved structured queries, tokenized embeds, scheduled internal jobs, and scoped API tokens.
 - Go TigerBeetle/Mojaloop ledger bridge, Rust DataFusion/Parquet query service, and Python Temporal/Flink/Spark/Ray/Sedona workers.
 - PostgreSQL migrations with forced RLS, composite tenant foreign keys, coarse-geo restrictions, and allocator-only Kubecost quarantine.
-- A separate production PostgreSQL/Drizzle CRUD adapter with transaction-scoped tenant, actor, and allocator context; the hosted preview remains MySQL.
+- PostgreSQL/Drizzle as the only application control plane, with transaction-scoped tenant, actor, and allocator context in every environment.
 - Kafka fact contract, Delta/Parquet lakehouse jobs, ClickHouse deduplication contracts, Dapr components, APISIX/Keycloak configuration, and Kubernetes security policies.
 - Responsive PWA interface with route-level code splitting.
 
@@ -75,8 +75,8 @@ Responsibilities and fact contracts are detailed in [Architecture](docs/ARCHITEC
 | `src/` | React product interface and PWA |
 | `api/` | Hono/tRPC application, analytics, ingestion, identity, approvals, storage |
 | `contracts/` | Shared connector, workflow, warehouse, and CSV contracts |
-| `db/` | Hosted-preview MySQL schema plus the 22-table production PostgreSQL/Drizzle schema |
-| `deploy/postgres/` | Production PostgreSQL migrations and RLS |
+| `db/` | The 22-table PostgreSQL/Drizzle application schema |
+| `deploy/postgres/` | PostgreSQL migrations, RLS, identity functions, and runtime grants |
 | `deploy/events/` | Versioned Kafka JSON Schema |
 | `deploy/clickhouse/` | Analytical tables |
 | `deploy/apisix/` | OIDC gateway declarative configuration |
@@ -91,17 +91,17 @@ Responsibilities and fact contracts are detailed in [Architecture](docs/ARCHITEC
 
 ## Local application
 
-Requirements: Node.js 22, npm, Python 3.12, and a MySQL-compatible database for the hosted web adapter.
+Requirements: Node.js 22, npm, Python 3.12, and PostgreSQL for the application control plane. Go and Rust toolchains are required only for their respective service checks.
 
 ```bash
 npm ci
 cp .env.example .env
-# Fill DATABASE_URL and the hosted authentication settings.
-npm run db:push
+# Configure a PostgreSQL DATABASE_URL and the authentication settings.
+# Apply deploy/postgres/migrations and runtime-grants.sql as documented in docs/DEPLOYMENT.md.
 npm run dev
 ```
 
-The development server listens on `http://localhost:3000`. Do not commit `.env` or any credential.
+The development server listens on `http://localhost:3000`. Do not commit `.env` or any credential. The application rejects non-PostgreSQL `DATABASE_URL` values; there is no MySQL fallback.
 
 ### Checks
 
@@ -121,12 +121,14 @@ pytest
 
 Current local results:
 
-- 27 application tests pass, including signed Keycloak/JWKS verification and five production PostgreSQL schema/CRUD/RLS tests.
+- 33 application tests pass, including six PostgreSQL application integration tests, five schema/CRUD/RLS adapter tests, and signed Keycloak/JWKS verification.
 - 10 Python analytics/workflow tests pass; Temporal modules import successfully.
-- Three PostgreSQL migrations apply; 12 database checks pass against 22 RLS-enabled tables.
-- Go module resolution, formatting, tests, and vet pass with a committed `go.sum`.
+- Five PostgreSQL migrations apply; 16 database checks pass against 22 RLS-enabled tables.
+- Go module resolution, formatting, module-tidiness comparison, tests, and vet pass with a committed `go.sum`.
 - Rust formatting, four tests, and strict Clippy pass on Rust 1.88 with a committed `Cargo.lock`.
 - Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles.
+- The isolated production bundle cold-starts without adjacent `node_modules` and passes health, readiness, shell, tRPC, and complete demo-bootstrap checks against PostgreSQL.
+- Browser acceptance passes for 11 routes, filtering, CSV export, and mobile navigation with zero console, page, or HTTP errors.
 - Application lint, TypeScript, and production build pass.
 - The production dependency audit reports zero known vulnerabilities after compatible Hono, Zod, and transitive upgrades.
 
@@ -140,7 +142,11 @@ For self-hosted SSO, build the browser bundle with `VITE_AUTH_MODE=keycloak` and
 
 ## Persistence boundary
 
-The hosted web CRUD adapter continues to use MySQL/Drizzle. The separate production adapter in `api/queries/postgres.ts` and `db/pg-schema.ts` implements PostgreSQL CRUD with one connection and transaction per tenant operation, parameterized RLS context, rollback on failure, and no `BYPASSRLS`. Five adapter tests verify every table/column mapping and exercise CRUD, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine against the real migrations. Do not point the hosted adapter's `DATABASE_URL` at PostgreSQL; production callers must use `withPostgresTenant` explicitly. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
+PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 22-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
+
+`api/queries/connection.ts` binds each public or authenticated tRPC call to a system or tenant transaction on one pooled connection. Tenant operations use parameterized transaction-local RLS context, nested onboarding uses savepoints, and failures roll back. System transactions do not bypass RLS; only narrowly scoped identity, onboarding, published-dashboard, and API-token discovery functions use `SECURITY DEFINER`. `deploy/postgres/runtime-grants.sql` grants the restricted runtime role its required table, sequence, and function access.
+
+Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Six additional application tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, and analytics through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
 
 Creative files belong in object storage. The application persists object keys, not expiring URLs, database blobs, repository files, or `localStorage` content.
 

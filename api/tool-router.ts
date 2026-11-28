@@ -1,7 +1,7 @@
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { dashboards, toolRuns } from "@db/schema";
+import { dashboards, toolRuns } from "@db/pg-schema";
 import { toolCatalog, warehouseSchema } from "@contracts/catalog";
 import { addUtcDays, toDateString } from "@contracts/analytics";
 import { createRouter, authedQuery, publicQuery } from "./middleware";
@@ -56,7 +56,7 @@ export const toolRouter = createRouter({
         title,
         description: "Saved structured warehouse query. No arbitrary SQL was executed.",
         config: { range: 30, query: input.input, charts: ["area", "columns"] },
-      }).$returningId();
+      }).returning();
       output = { dashboardId: id, published: false, message: "Structured query saved as a workspace dashboard. Use Publish dashboard to create an embed token." };
     } else {
       status = "blocked";
@@ -86,7 +86,7 @@ export const toolRouter = createRouter({
       output,
       cost: "0",
       completedAt: new Date(),
-    }).$returningId();
+    }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: `tool.${status}`, entityType: "tool_run", entityId: id, metadata: { toolName: input.toolName, externalCallMade: false } });
     return { id, status, output };
   }),

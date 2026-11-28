@@ -10,76 +10,62 @@ import {
   dashboards,
   geoMetrics,
   ledgerTransfers,
-  memberships,
   performanceDaily,
   revenueEvents,
   scheduledJobs,
   swipeItems,
-  users,
-  workspaces,
-} from "@db/schema";
-import type { User, Workspace } from "@db/schema";
+} from "@db/pg-schema";
+import type { User, Workspace } from "@db/pg-schema";
 import { addUtcDays, toDateString } from "@contracts/analytics";
-import { getDb } from "./queries/connection";
+import { getDb, withTenantTransaction } from "./queries/connection";
+import {
+  listUserWorkspaceRecords,
+  provisionDemoMembershipRecord,
+  provisionUserRecord,
+  provisionWorkspaceRecord,
+} from "./queries/identity";
 
 async function ensureUser(unionId: string, name: string, email: string): Promise<User> {
-  const db = getDb();
-  await db.insert(users).values({ unionId, name, email }).onDuplicateKeyUpdate({ set: { name, email } });
-  const user = await db.query.users.findFirst({ where: eq(users.unionId, unionId) });
+  const user = await provisionUserRecord({ unionId, name, email });
   if (!user) throw new Error(`Unable to provision ${unionId}`);
   return user;
 }
 
-async function ensureMembership(workspaceId: number, userId: number, role: "owner" | "admin" | "marketer" | "analyst" | "viewer") {
-  await getDb().insert(memberships).values({ workspaceId, userId, role }).onDuplicateKeyUpdate({ set: { role } });
-}
-
 export async function ensureDemoWorkspace(): Promise<Workspace> {
-  const db = getDb();
-  let workspace = await db.query.workspaces.findFirst({ where: eq(workspaces.slug, "northstar-demo") });
-  if (!workspace) {
-    const [{ id }] = await db.insert(workspaces).values({
-      name: "Northstar Demo",
-      slug: "northstar-demo",
-      brandUrl: "https://example.com",
-      monthlySpendCap: "25000",
-      isDemo: true,
-    }).$returningId();
-    workspace = await db.query.workspaces.findFirst({ where: eq(workspaces.id, id) });
-  }
-  if (!workspace) throw new Error("Unable to provision demo workspace");
   const owner = await ensureUser("demo-owner", "Maya Chen", "maya@example.test");
   const growth = await ensureUser("demo-growth", "Theo Martins", "theo@example.test");
   const creative = await ensureUser("demo-creative", "Zara Okafor", "zara@example.test");
-  await ensureMembership(workspace.id, owner.id, "owner");
-  await ensureMembership(workspace.id, growth.id, "marketer");
-  await ensureMembership(workspace.id, creative.id, "marketer");
-  await seedWorkspace(workspace.id, [owner, growth, creative]);
+  const workspace = await provisionWorkspaceRecord({
+    userId: owner.id,
+    name: "Northstar Demo",
+    slug: "northstar-demo",
+    brandUrl: "https://example.com",
+    monthlySpendCap: "25000",
+    isDemo: true,
+  });
+  if (!workspace) throw new Error("Unable to provision demo workspace");
+  await provisionDemoMembershipRecord(workspace.id, growth.id, "marketer");
+  await provisionDemoMembershipRecord(workspace.id, creative.id, "marketer");
+  await withTenantTransaction({ workspaceId: workspace.id, userId: owner.id }, () => (
+    seedWorkspace(workspace.id, [owner, growth, creative])
+  ));
   return workspace;
 }
 
 export async function ensureUserWorkspace(user: User): Promise<Workspace[]> {
-  const db = getDb();
-  const existing = await db.select({ workspace: workspaces })
-    .from(memberships)
-    .innerJoin(workspaces, eq(workspaces.id, memberships.workspaceId))
-    .where(eq(memberships.userId, user.id));
-  if (existing.length > 0) return existing.map((row) => row.workspace);
-  const slug = `workspace-${user.id}`;
-  const [{ id }] = await db.insert(workspaces).values({
+  const existing = await listUserWorkspaceRecords(user.id);
+  if (existing.length > 0) return existing;
+  const workspace = await provisionWorkspaceRecord({
+    userId: user.id,
     name: `${user.name?.split(" ")[0] ?? "My"} Marketing Cloud`,
-    slug,
+    slug: `workspace-${user.id}`,
     monthlySpendCap: "10000",
     isDemo: false,
-  }).$returningId();
-  await ensureMembership(id, user.id, "owner");
-  const growth = await ensureUser("demo-growth", "Theo Martins", "theo@example.test");
-  const creative = await ensureUser("demo-creative", "Zara Okafor", "zara@example.test");
-  await ensureMembership(id, growth.id, "analyst");
-  await ensureMembership(id, creative.id, "marketer");
-  const workspace = await db.query.workspaces.findFirst({ where: eq(workspaces.id, id) });
+  });
   if (!workspace) throw new Error("Unable to provision workspace");
-  await seedWorkspace(id, [user, growth, creative]);
+  await withTenantTransaction({ workspaceId: workspace.id, userId: user.id }, () => (
+    seedWorkspace(workspace.id, [user])
+  ));
   return [workspace];
 }
 
@@ -96,7 +82,7 @@ async function seedWorkspace(workspaceId: number, people: User[]) {
     { workspaceId, provider: "meta", accountName: "Meta Ads — credentials required", status: "action_required", access: "write" },
     { workspaceId, provider: "ga4", accountName: "GA4 — credentials required", status: "action_required", access: "read" },
     { workspaceId, provider: "stripe", accountName: "Stripe — credentials required", status: "action_required", access: "read" },
-  ]).$returningId();
+  ]).returning();
   const csvConnectionId = connectionRows[0]?.id ?? null;
   const campaignInput = [
     { name: "Prospecting · Broad", channel: "meta" as const, ownerId: owner.id, dailyBudget: "420", base: 420, roas: 2.35, aov: 160, ctr: 0.011, cvr: 0.032, status: "active" as const },
@@ -119,7 +105,7 @@ async function seedWorkspace(workspaceId: number, people: User[]) {
       status: input.status,
       dailyBudget: input.dailyBudget,
       isBrand: input.isBrand ?? false,
-    }).$returningId();
+    }).returning();
     campaignIds.push(id);
   }
 

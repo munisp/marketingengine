@@ -17,12 +17,9 @@ try {
     results.push(`migration ${file}`);
   }
 
-  await db.exec(`
-    CREATE ROLE marketing_runtime NOLOGIN;
-    GRANT USAGE ON SCHEMA public TO marketing_runtime;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO marketing_runtime;
-    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO marketing_runtime;
-  `);
+  await db.exec("CREATE ROLE marketing_runtime NOLOGIN");
+  await db.exec(readFileSync("deploy/postgres/runtime-grants.sql", "utf8"));
+  results.push("runtime table, sequence, and function grants");
 
   await db.query(`INSERT INTO users (id, union_id, email) VALUES
     (1, 'tenant-one-owner', 'one@example.com'),
@@ -73,6 +70,14 @@ try {
   await expectRejection("same-person approval rejected", () => db.query(`INSERT INTO approvals
     (workspace_id, requested_by, reviewed_by, title, action_type, rationale, payload, status)
     VALUES (101, 1, 1, 'Increase budget', 'budget_change', 'test', '{}', 'approved')`));
+
+  await db.query(`INSERT INTO creatives
+    (workspace_id, campaign_id, owner_id, title, format, clarity_score, evidence_score)
+    VALUES (101, 1001, 1, 'Score boundary check', 'static', 0, 100)`);
+  await assert.rejects(db.query(`INSERT INTO creatives
+    (workspace_id, campaign_id, owner_id, title, format, clarity_score)
+    VALUES (101, 1001, 1, 'Invalid score check', 'static', 101)`));
+  results.push("creative review scores enforce the 0-100 scale");
 
   await expectRejection("quarantine requires allocator privilege", () => db.query(`INSERT INTO unallocated_cost_events
     (external_event_id, allocation_key, date, provider, amount, payload)

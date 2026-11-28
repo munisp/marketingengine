@@ -1,6 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
-import { campaigns, performanceDaily, revenueEvents, syncRuns, workspaces } from "@db/schema";
+import { campaigns, performanceDaily, revenueEvents, syncRuns, workspaces } from "@db/pg-schema";
 import type { CsvMetricRow } from "@contracts/csv";
 import { toDateString } from "@contracts/analytics";
 import { getDb } from "./queries/connection";
@@ -15,10 +15,10 @@ export async function ingestMetricRows(input: {
 }) {
   if (input.rows.length === 0 || input.rows.length > 5000) throw new TRPCError({ code: "BAD_REQUEST", message: "Provide between 1 and 5,000 rows" });
   const db = getDb();
-  const [workspace, campaign] = await Promise.all([
-    db.query.workspaces.findFirst({ where: eq(workspaces.id, input.workspaceId) }),
-    db.query.campaigns.findFirst({ where: and(eq(campaigns.id, input.campaignId), eq(campaigns.workspaceId, input.workspaceId)) }),
-  ]);
+  const workspace = await db.query.workspaces.findFirst({ where: eq(workspaces.id, input.workspaceId) });
+  const campaign = await db.query.campaigns.findFirst({
+    where: and(eq(campaigns.id, input.campaignId), eq(campaigns.workspaceId, input.workspaceId)),
+  });
   if (!workspace || !campaign) throw new TRPCError({ code: "NOT_FOUND", message: "Campaign not found in this workspace" });
   const tomorrow = toDateString(new Date(Date.now() + 86_400_000));
   if (input.rows.some((row) => row.date > tomorrow)) throw new TRPCError({ code: "BAD_REQUEST", message: "Future-dated performance rows are not accepted" });
@@ -36,7 +36,8 @@ export async function ingestMetricRows(input: {
         clicks: row.clicks,
         conversions: row.conversions.toFixed(2),
         source: input.source,
-      }).onDuplicateKeyUpdate({
+      }).onConflictDoUpdate({
+        target: [performanceDaily.workspaceId, performanceDaily.campaignId, performanceDaily.date, performanceDaily.source],
         set: {
           ownerId: campaign.ownerId,
           spend: row.spend.toFixed(2),
@@ -59,7 +60,8 @@ export async function ingestMetricRows(input: {
         attributionModel: workspace.attributionModel,
         attributionWeight: "1",
         source: input.source,
-      }).onDuplicateKeyUpdate({
+      }).onConflictDoUpdate({
+        target: [revenueEvents.workspaceId, revenueEvents.externalOrderId, revenueEvents.campaignId, revenueEvents.attributionModel],
         set: {
           ownerId: campaign.ownerId,
           revenue: row.revenue.toFixed(2),

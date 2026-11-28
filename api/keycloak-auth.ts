@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
-import { eq } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
-import { users, type User } from "@db/schema";
-import { getDb } from "./queries/connection";
+import type { User } from "@db/pg-schema";
+import { upsertUser } from "./queries/users";
 
 let keycloakVerifier: ReturnType<typeof createRemoteJWKSet> | undefined;
 
@@ -43,15 +42,11 @@ export async function authenticateKeycloakRequest(headers: Headers): Promise<Use
     ? payload.name
     : typeof payload.preferred_username === "string" ? payload.preferred_username : null;
   const avatar = typeof payload.picture === "string" ? payload.picture : null;
-  const db = getDb();
-  await db.insert(users).values({
+  return upsertUser({
     unionId,
     email,
     name,
     avatar,
     lastSignInAt: new Date(),
-  }).onDuplicateKeyUpdate({
-    set: { email, name, avatar, lastSignInAt: new Date() },
   });
-  return db.query.users.findFirst({ where: eq(users.unionId, unionId) });
 }

@@ -67,7 +67,6 @@
     "input-otp": "^1.4.2",
     "jose": "6.1.3",
     "lucide-react": "^0.562.0",
-    "mysql2": "^3.14.1",
     "nanoid": "^5.1.6",
     "next-themes": "^0.4.6",
     "pg": "^8.23.1",
@@ -86,6 +85,7 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-socket": "^0.3.1",
     "@eslint/js": "^9.39.1",
     "@hono/vite-dev-server": "^0.19.0",
     "@types/node": "^24.10.1",

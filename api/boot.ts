@@ -11,8 +11,7 @@ import { log } from "./lib/logger";
 import { handleClientLog } from "./lib/clientlog";
 import { REQUEST_ID_HEADER, runWithRequestId } from "./lib/requestcontext";
 import { ingestionRoutes } from "./routes/ingestion";
-import { getDb } from "./queries/connection";
-import { sql } from "drizzle-orm";
+import { getPostgresPool } from "./queries/connection";
 
 const app = new Hono<{ Bindings: HttpBindings }>();
 
@@ -66,7 +65,7 @@ app.get(Paths.oauthCallback, createOAuthCallbackHandler());
 app.get("/healthz", (c) => c.json({ status: "ok" }));
 app.get("/readyz", async (c) => {
   try {
-    await getDb().execute(sql`SELECT 1`);
+    await getPostgresPool().query("SELECT 1");
     return c.json({ status: "ready" });
   } catch {
     return c.json({ status: "unavailable" }, 503);

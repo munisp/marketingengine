@@ -1,2 +1,2 @@
-export type * from "../db/schema";
+export type * from "../db/pg-schema";
 export * from "./errors";
