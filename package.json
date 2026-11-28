@@ -22,7 +22,7 @@
     "@ai-sdk/openai-compatible": "2.0.78",
     "@aws-sdk/client-s3": "^3.965.0",
     "@aws-sdk/s3-request-presigner": "^3.965.0",
-    "@hono/node-server": "^1.14.3",
+    "@hono/node-server": "^2.1.11",
     "@hookform/resolvers": "^5.2.2",
     "@radix-ui/react-accordion": "^1.2.12",
     "@radix-ui/react-alert-dialog": "^1.1.15",
@@ -70,6 +70,7 @@
     "mysql2": "^3.14.1",
     "nanoid": "^5.1.6",
     "next-themes": "^0.4.6",
+    "pg": "^8.23.1",
     "react": "^19.2.0",
     "react-day-picker": "^9.13.0",
     "react-dom": "^19.2.0",
@@ -81,13 +82,14 @@
     "superjson": "^2.2.6",
     "tailwind-merge": "^3.4.0",
     "vaul": "^1.1.2",
-    "zod": "^4.3.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
     "@eslint/js": "^9.39.1",
     "@hono/vite-dev-server": "^0.19.0",
     "@types/node": "^24.10.1",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^5.1.1",

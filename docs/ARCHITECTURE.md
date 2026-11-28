@@ -105,4 +105,4 @@ TypeScript is used for the product shell and hosted application adapter. This do
 
 ## Production boundary
 
-Deployment files describe the production target, but static configuration is not evidence of a live cluster. The web PostgreSQL adapter, live OIDC/gateway integration, real object storage, provider credentials, heavy lakehouse jobs, and Go/Rust clean-environment builds remain explicit acceptance gates in `VERIFICATION.md`.
+Deployment files describe the production target, but static configuration is not evidence of a live cluster. Production caller wiring and target-server PostgreSQL roles, live OIDC/gateway integration, real object storage, provider credentials, heavy lakehouse jobs, and clean-runner CI remain explicit acceptance gates in `VERIFICATION.md`.

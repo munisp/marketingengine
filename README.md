@@ -20,6 +20,7 @@ This repository is an implementation candidate, not a claim that every external 
 - Dashboard builder, saved structured queries, tokenized embeds, scheduled internal jobs, and scoped API tokens.
 - Go TigerBeetle/Mojaloop ledger bridge, Rust DataFusion/Parquet query service, and Python Temporal/Flink/Spark/Ray/Sedona workers.
 - PostgreSQL migrations with forced RLS, composite tenant foreign keys, coarse-geo restrictions, and allocator-only Kubecost quarantine.
+- A separate production PostgreSQL/Drizzle CRUD adapter with transaction-scoped tenant, actor, and allocator context; the hosted preview remains MySQL.
 - Kafka fact contract, Delta/Parquet lakehouse jobs, ClickHouse deduplication contracts, Dapr components, APISIX/Keycloak configuration, and Kubernetes security policies.
 - Responsive PWA interface with route-level code splitting.
 
@@ -74,7 +75,7 @@ Responsibilities and fact contracts are detailed in [Architecture](docs/ARCHITEC
 | `src/` | React product interface and PWA |
 | `api/` | Hono/tRPC application, analytics, ingestion, identity, approvals, storage |
 | `contracts/` | Shared connector, workflow, warehouse, and CSV contracts |
-| `db/` | Hosted-preview MySQL/Drizzle schema and seed |
+| `db/` | Hosted-preview MySQL schema plus the 22-table production PostgreSQL/Drizzle schema |
 | `deploy/postgres/` | Production PostgreSQL migrations and RLS |
 | `deploy/events/` | Versioned Kafka JSON Schema |
 | `deploy/clickhouse/` | Analytical tables |
@@ -120,13 +121,16 @@ pytest
 
 Current local results:
 
-- 22 application tests pass, including signed Keycloak/JWKS verification.
+- 27 application tests pass, including signed Keycloak/JWKS verification and five production PostgreSQL schema/CRUD/RLS tests.
 - 10 Python analytics/workflow tests pass; Temporal modules import successfully.
 - Three PostgreSQL migrations apply; 12 database checks pass against 22 RLS-enabled tables.
+- Go module resolution, formatting, tests, and vet pass with a committed `go.sum`.
+- Rust formatting, four tests, and strict Clippy pass on Rust 1.88 with a committed `Cargo.lock`.
 - Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles.
 - Application lint, TypeScript, and production build pass.
+- The production dependency audit reports zero known vulnerabilities after compatible Hono, Zod, and transitive upgrades.
 
-Go and Rust checks are included in CI. Their dependencies could not be downloaded in the development sandbox, so this repository does not claim a successful local Go/Rust compile. Heavy cluster execution, live Kimi structured output, real object storage, and live provider integrations require separate environment verification.
+Heavy cluster execution, live Kimi structured output, real object storage, live provider integrations, and clean-runner CI require separate environment verification.
 
 ## Production identity
 
@@ -136,7 +140,7 @@ For self-hosted SSO, build the browser bundle with `VITE_AUTH_MODE=keycloak` and
 
 ## Persistence boundary
 
-The hosted web CRUD adapter currently uses MySQL/Drizzle. Production PostgreSQL migrations, RLS, and Python cost persistence are implemented and tested, but the hosted web adapter is **not yet ported to PostgreSQL**. Do not point `DATABASE_URL` at PostgreSQL or describe that cutover as complete. This is a required production task, tracked in [Verification and limitations](docs/VERIFICATION.md).
+The hosted web CRUD adapter continues to use MySQL/Drizzle. The separate production adapter in `api/queries/postgres.ts` and `db/pg-schema.ts` implements PostgreSQL CRUD with one connection and transaction per tenant operation, parameterized RLS context, rollback on failure, and no `BYPASSRLS`. Five adapter tests verify every table/column mapping and exercise CRUD, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine against the real migrations. Do not point the hosted adapter's `DATABASE_URL` at PostgreSQL; production callers must use `withPostgresTenant` explicitly. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
 
 Creative files belong in object storage. The application persists object keys, not expiring URLs, database blobs, repository files, or `localStorage` content.
 

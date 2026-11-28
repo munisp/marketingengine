@@ -1,0 +1,375 @@
+import {
+  bigint,
+  boolean,
+  date,
+  decimal,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  varchar,
+} from "drizzle-orm/pg-core";
+
+// PostgreSQL production schema; db/schema.ts remains the hosted MySQL preview.
+const tenantId = (column = "workspace_id") => bigint(column, { mode: "number" }).notNull();
+const userId = (column = "user_id") => bigint(column, { mode: "number" }).notNull();
+const optionalUserId = (column = "user_id") => bigint(column, { mode: "number" });
+const money = (column: string) => decimal(column, { precision: 16, scale: 2 }).notNull().default("0");
+const id = () => bigint("id", { mode: "number" }).primaryKey().generatedByDefaultAsIdentity();
+const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
+const updatedAt = () => timestamp("updated_at", { withTimezone: true }).defaultNow().notNull().$onUpdate(() => new Date());
+
+export const users = pgTable("users", {
+  id: id(),
+  unionId: varchar("union_id", { length: 255 }).notNull().unique(),
+  name: varchar("name", { length: 255 }),
+  email: varchar("email", { length: 320 }),
+  avatar: text("avatar"),
+  role: varchar("role", { length: 20 }).default("user").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  lastSignInAt: timestamp("last_sign_in_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const workspaces = pgTable("workspaces", {
+  id: id(),
+  name: varchar("name", { length: 160 }).notNull(),
+  slug: varchar("slug", { length: 170 }).notNull().unique(),
+  brandUrl: varchar("brand_url", { length: 500 }),
+  currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+  attributionModel: varchar("attribution_model", { length: 20 }).notNull().default("last_click"),
+  monthlySpendCap: money("monthly_spend_cap"),
+  isDemo: boolean("is_demo").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const memberships = pgTable("memberships", {
+  id: id(),
+  workspaceId: tenantId(),
+  userId: userId(),
+  role: varchar("role", { length: 20 }).notNull(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("membership_workspace_user").on(table.workspaceId, table.userId),
+  index("membership_user").on(table.userId),
+]);
+
+export const connections = pgTable("connections", {
+  id: id(),
+  workspaceId: tenantId(),
+  provider: varchar("provider", { length: 80 }).notNull(),
+  accountName: varchar("account_name", { length: 180 }).notNull(),
+  externalAccountId: varchar("external_account_id", { length: 255 }),
+  status: varchar("status", { length: 30 }).notNull().default("not_connected"),
+  access: varchar("access", { length: 10 }).notNull().default("read"),
+  lastSyncAt: timestamp("last_sync_at", { withTimezone: true }),
+  config: jsonb("config").$type<Record<string, unknown>>(),
+  createdAt: createdAt(),
+}, (table) => [index("connection_workspace").on(table.workspaceId)]);
+
+export const campaigns = pgTable("campaigns", {
+  id: id(),
+  workspaceId: tenantId(),
+  connectionId: bigint("connection_id", { mode: "number" }),
+  ownerId: optionalUserId("owner_id"),
+  externalId: varchar("external_id", { length: 255 }),
+  name: varchar("name", { length: 220 }).notNull(),
+  channel: varchar("channel", { length: 20 }).notNull(),
+  objective: varchar("objective", { length: 160 }).notNull().default("conversions"),
+  status: varchar("status", { length: 20 }).notNull().default("draft"),
+  dailyBudget: money("daily_budget"),
+  isBrand: boolean("is_brand").notNull().default(false),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [index("campaign_workspace_owner").on(table.workspaceId, table.ownerId)]);
+
+export const performanceDaily = pgTable("performance_daily", {
+  id: id(),
+  workspaceId: tenantId(),
+  campaignId: bigint("campaign_id", { mode: "number" }).notNull(),
+  ownerId: optionalUserId("owner_id"),
+  date: date("date", { mode: "string" }).notNull(),
+  spend: money("spend"),
+  platformRevenue: money("platform_revenue"),
+  impressions: bigint("impressions", { mode: "number" }).notNull().default(0),
+  clicks: bigint("clicks", { mode: "number" }).notNull().default(0),
+  conversions: decimal("conversions", { precision: 12, scale: 2 }).notNull().default("0"),
+  source: varchar("source", { length: 20 }).notNull().default("api"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("performance_campaign_date_source").on(table.workspaceId, table.campaignId, table.date, table.source),
+  index("performance_workspace_date").on(table.workspaceId, table.date),
+  index("performance_workspace_owner").on(table.workspaceId, table.ownerId),
+]);
+
+export const revenueEvents = pgTable("revenue_events", {
+  id: id(),
+  workspaceId: tenantId(),
+  campaignId: bigint("campaign_id", { mode: "number" }).notNull(),
+  ownerId: optionalUserId("owner_id"),
+  externalOrderId: varchar("external_order_id", { length: 255 }).notNull(),
+  customerKey: varchar("customer_key", { length: 255 }).notNull(),
+  date: date("date", { mode: "string" }).notNull(),
+  revenue: money("revenue"),
+  ltvRevenue: money("ltv_revenue"),
+  isNewCustomer: boolean("is_new_customer").notNull().default(true),
+  attributionModel: varchar("attribution_model", { length: 20 }).notNull().default("last_click"),
+  attributionWeight: decimal("attribution_weight", { precision: 7, scale: 4 }).notNull().default("1"),
+  source: varchar("source", { length: 20 }).notNull().default("api"),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("revenue_order_campaign_model").on(table.workspaceId, table.externalOrderId, table.campaignId, table.attributionModel),
+  index("revenue_workspace_date").on(table.workspaceId, table.date),
+  index("revenue_workspace_owner").on(table.workspaceId, table.ownerId),
+]);
+
+export const costEvents = pgTable("cost_events", {
+  id: id(),
+  workspaceId: tenantId(),
+  campaignId: bigint("campaign_id", { mode: "number" }),
+  ownerId: optionalUserId("owner_id"),
+  externalEventId: varchar("external_event_id", { length: 255 }).notNull(),
+  date: date("date", { mode: "string" }).notNull(),
+  category: varchar("category", { length: 20 }).notNull(),
+  provider: varchar("provider", { length: 120 }).notNull(),
+  amount: money("amount"),
+  source: varchar("source", { length: 20 }).notNull().default("api"),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("cost_workspace_event").on(table.workspaceId, table.externalEventId),
+  index("cost_workspace_date").on(table.workspaceId, table.date),
+]);
+
+export const geoMetrics = pgTable("geo_metrics", {
+  id: id(),
+  workspaceId: tenantId(),
+  campaignId: bigint("campaign_id", { mode: "number" }).notNull(),
+  ownerId: optionalUserId("owner_id"),
+  date: date("date", { mode: "string" }).notNull(),
+  countryCode: varchar("country_code", { length: 2 }).notNull(),
+  regionCode: varchar("region_code", { length: 20 }).notNull(),
+  h3Index: varchar("h3_index", { length: 20 }),
+  spend: money("spend"),
+  revenue: money("revenue"),
+  clicks: bigint("clicks", { mode: "number" }).notNull().default(0),
+  conversions: decimal("conversions", { precision: 12, scale: 2 }).notNull().default("0"),
+  source: varchar("source", { length: 20 }).notNull().default("warehouse"),
+}, (table) => [
+  uniqueIndex("geo_campaign_date_region_source").on(table.workspaceId, table.campaignId, table.date, table.countryCode, table.regionCode, table.source),
+  index("geo_workspace_date").on(table.workspaceId, table.date),
+]);
+
+export const creatives = pgTable("creatives", {
+  id: id(),
+  workspaceId: tenantId(),
+  campaignId: bigint("campaign_id", { mode: "number" }),
+  ownerId: optionalUserId("owner_id"),
+  title: varchar("title", { length: 220 }).notNull(),
+  format: varchar("format", { length: 20 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("draft"),
+  prompt: text("prompt"),
+  concept: jsonb("concept").$type<Record<string, unknown>>(),
+  storageKey: varchar("storage_key", { length: 512 }),
+  rightsStatus: varchar("rights_status", { length: 20 }).notNull().default("unknown"),
+  clarityScore: integer("clarity_score"),
+  evidenceScore: integer("evidence_score"),
+  distinctivenessScore: integer("distinctiveness_score"),
+  brandScore: integer("brand_score"),
+  landingMatchScore: integer("landing_match_score"),
+  reviewNotes: text("review_notes"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [index("creative_workspace_status").on(table.workspaceId, table.status)]);
+
+export const swipeItems = pgTable("swipe_items", {
+  id: id(),
+  workspaceId: tenantId(),
+  createdBy: userId("created_by"),
+  title: varchar("title", { length: 220 }).notNull(),
+  platform: varchar("platform", { length: 80 }).notNull(),
+  sourceUrl: varchar("source_url", { length: 1000 }).notNull(),
+  storageKey: varchar("storage_key", { length: 512 }),
+  tags: jsonb("tags").$type<string[]>().notNull(),
+  notes: text("notes"),
+  performanceNote: text("performance_note"),
+  rightsNote: text("rights_note"),
+  isFavorite: boolean("is_favorite").notNull().default(false),
+  createdAt: createdAt(),
+}, (table) => [index("swipe_workspace").on(table.workspaceId)]);
+
+export const agentRuns = pgTable("agent_runs", {
+  id: id(),
+  workspaceId: tenantId(),
+  createdBy: userId("created_by"),
+  kind: varchar("kind", { length: 80 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("queued"),
+  input: jsonb("input").$type<Record<string, unknown>>().notNull(),
+  output: jsonb("output").$type<Record<string, unknown>>(),
+  modelId: varchar("model_id", { length: 255 }),
+  error: text("error"),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
+  usage: jsonb("usage").$type<Record<string, unknown>>(),
+  createdAt: createdAt(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("agent_run_idempotency").on(table.workspaceId, table.idempotencyKey),
+  index("agent_run_workspace").on(table.workspaceId, table.createdAt),
+]);
+
+export const approvals = pgTable("approvals", {
+  id: id(),
+  workspaceId: tenantId(),
+  agentRunId: bigint("agent_run_id", { mode: "number" }),
+  campaignId: bigint("campaign_id", { mode: "number" }),
+  requestedBy: userId("requested_by"),
+  reviewedBy: optionalUserId("reviewed_by"),
+  title: varchar("title", { length: 240 }).notNull(),
+  actionType: varchar("action_type", { length: 30 }).notNull(),
+  rationale: text("rationale").notNull(),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  riskLevel: varchar("risk_level", { length: 10 }).notNull().default("medium"),
+  status: varchar("status", { length: 20 }).notNull().default("pending"),
+  currentValue: varchar("current_value", { length: 255 }),
+  proposedValue: varchar("proposed_value", { length: 255 }),
+  spendImpact: money("spend_impact"),
+  validateOnly: boolean("validate_only").notNull().default(true),
+  executionLog: text("execution_log"),
+  createdAt: createdAt(),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  executedAt: timestamp("executed_at", { withTimezone: true }),
+}, (table) => [index("approval_workspace_status").on(table.workspaceId, table.status)]);
+
+export const auditLogs = pgTable("audit_logs", {
+  id: id(),
+  workspaceId: tenantId(),
+  actorId: optionalUserId("actor_id"),
+  action: varchar("action", { length: 120 }).notNull(),
+  entityType: varchar("entity_type", { length: 80 }).notNull(),
+  entityId: varchar("entity_id", { length: 80 }).notNull(),
+  metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+  createdAt: createdAt(),
+}, (table) => [index("audit_workspace_created").on(table.workspaceId, table.createdAt)]);
+
+export const toolRuns = pgTable("tool_runs", {
+  id: id(),
+  workspaceId: tenantId(),
+  userId: userId(),
+  provider: varchar("provider", { length: 100 }).notNull(),
+  toolName: varchar("tool_name", { length: 140 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull(),
+  input: jsonb("input").$type<Record<string, unknown>>().notNull(),
+  output: jsonb("output").$type<Record<string, unknown>>(),
+  externalRunId: varchar("external_run_id", { length: 255 }),
+  externalCallMade: boolean("external_call_made").notNull().default(false),
+  cost: money("cost"),
+  createdAt: createdAt(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (table) => [index("tool_run_workspace").on(table.workspaceId, table.createdAt)]);
+
+export const dashboards = pgTable("dashboards", {
+  id: id(),
+  workspaceId: tenantId(),
+  ownerId: userId("owner_id"),
+  title: varchar("title", { length: 180 }).notNull(),
+  description: text("description"),
+  config: jsonb("config").$type<Record<string, unknown>>().notNull(),
+  visibility: varchar("visibility", { length: 20 }).notNull().default("workspace"),
+  publishToken: varchar("publish_token", { length: 80 }).unique(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [index("dashboard_workspace").on(table.workspaceId)]);
+
+export const scheduledJobs = pgTable("scheduled_jobs", {
+  id: id(),
+  workspaceId: tenantId(),
+  createdBy: userId("created_by"),
+  name: varchar("name", { length: 180 }).notNull(),
+  kind: varchar("kind", { length: 40 }).notNull(),
+  frequency: varchar("frequency", { length: 20 }).notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  config: jsonb("config").$type<Record<string, unknown>>(),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  nextRunAt: timestamp("next_run_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+}, (table) => [index("scheduled_job_workspace_due").on(table.workspaceId, table.enabled, table.nextRunAt)]);
+
+export const apiTokens = pgTable("api_tokens", {
+  id: id(),
+  workspaceId: tenantId(),
+  userId: userId(),
+  name: varchar("name", { length: 120 }).notNull(),
+  prefix: varchar("prefix", { length: 20 }).notNull(),
+  tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+  scopes: jsonb("scopes").$type<string[]>().notNull(),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  expiresAt: timestamp("expires_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (table) => [index("api_token_workspace").on(table.workspaceId)]);
+
+export const syncRuns = pgTable("sync_runs", {
+  id: id(),
+  workspaceId: tenantId(),
+  connectionId: bigint("connection_id", { mode: "number" }),
+  status: varchar("status", { length: 20 }).notNull(),
+  rowsRead: integer("rows_read").notNull().default(0),
+  rowsWritten: integer("rows_written").notNull().default(0),
+  message: text("message"),
+  startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (table) => [index("sync_run_workspace").on(table.workspaceId, table.startedAt)]);
+
+export const ledgerTransfers = pgTable("ledger_transfers", {
+  id: id(),
+  workspaceId: tenantId(),
+  campaignId: bigint("campaign_id", { mode: "number" }),
+  externalEventId: varchar("external_event_id", { length: 255 }).notNull(),
+  tigerbeetleTransferId: varchar("tigerbeetle_transfer_id", { length: 80 }),
+  debitAccount: varchar("debit_account", { length: 80 }).notNull(),
+  creditAccount: varchar("credit_account", { length: 80 }).notNull(),
+  amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull(),
+  rail: varchar("rail", { length: 20 }).notNull(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("ledger_workspace_event").on(table.workspaceId, table.externalEventId),
+  index("ledger_workspace_created").on(table.workspaceId, table.createdAt),
+]);
+
+export const storedFiles = pgTable("stored_files", {
+  id: id(),
+  workspaceId: tenantId(),
+  ownerId: userId("owner_id"),
+  creativeId: bigint("creative_id", { mode: "number" }),
+  key: varchar("key", { length: 512 }).notNull().unique(),
+  fileName: varchar("file_name", { length: 512 }).notNull(),
+  size: bigint("size", { mode: "number" }).notNull(),
+  contentType: varchar("content_type", { length: 160 }).notNull(),
+  createdAt: createdAt(),
+}, (table) => [index("stored_file_workspace_owner").on(table.workspaceId, table.ownerId)]);
+
+export const unallocatedCostEvents = pgTable("unallocated_cost_events", {
+  externalEventId: varchar("external_event_id", { length: 255 }).primaryKey(),
+  allocationKey: text("allocation_key").notNull(),
+  date: date("date", { mode: "string" }).notNull(),
+  provider: varchar("provider", { length: 120 }).notNull(),
+  amount: money("amount"),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+  resolvedWorkspaceId: bigint("resolved_workspace_id", { mode: "number" }),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (table) => [index("unallocated_cost_date").on(table.date)]);
+
+export type User = typeof users.$inferSelect;
+export type InsertUser = typeof users.$inferInsert;
+export type Workspace = typeof workspaces.$inferSelect;
+export type Membership = typeof memberships.$inferSelect;
+export type Campaign = typeof campaigns.$inferSelect;
+export type Creative = typeof creatives.$inferSelect;
+export type Approval = typeof approvals.$inferSelect;

@@ -50,7 +50,10 @@ impl Dimension {
 
     fn allowed_in(self, table: Table) -> bool {
         match self {
-            Self::Channel => matches!(table, Table::PerformanceDaily | Table::RevenueEvents | Table::CostEvents),
+            Self::Channel => matches!(
+                table,
+                Table::PerformanceDaily | Table::RevenueEvents | Table::CostEvents
+            ),
             Self::CountryCode | Self::RegionCode => table == Table::GeoMetrics,
             _ => true,
         }
@@ -86,10 +89,18 @@ impl Measure {
 
     fn allowed_in(self, table: Table) -> bool {
         match table {
-            Table::PerformanceDaily => matches!(self, Self::Spend | Self::Impressions | Self::Clicks | Self::Conversions),
-            Table::RevenueEvents => matches!(self, Self::Revenue | Self::LtvRevenue | Self::NewCustomers),
+            Table::PerformanceDaily => matches!(
+                self,
+                Self::Spend | Self::Impressions | Self::Clicks | Self::Conversions
+            ),
+            Table::RevenueEvents => {
+                matches!(self, Self::Revenue | Self::LtvRevenue | Self::NewCustomers)
+            }
             Table::CostEvents => self == Self::OperatingCost,
-            Table::GeoMetrics => matches!(self, Self::Spend | Self::Revenue | Self::Clicks | Self::Conversions),
+            Table::GeoMetrics => matches!(
+                self,
+                Self::Spend | Self::Revenue | Self::Clicks | Self::Conversions
+            ),
         }
     }
 
@@ -115,11 +126,20 @@ pub struct QueryRequest {
     pub limit: usize,
 }
 
-fn default_limit() -> usize { 1_000 }
+fn default_limit() -> usize {
+    1_000
+}
 
 fn validate_workspace(value: &str) -> Result<(), String> {
-    if value.is_empty() || value.len() > 80 || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_') {
-        return Err("workspace_id must contain only letters, numbers, hyphens and underscores".into());
+    if value.is_empty()
+        || value.len() > 80
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(
+            "workspace_id must contain only letters, numbers, hyphens and underscores".into(),
+        );
     }
     Ok(())
 }
@@ -145,23 +165,61 @@ pub fn build_query(request: &QueryRequest) -> Result<String, String> {
     if request.dimensions.len() > 7 || request.limit == 0 || request.limit > MAX_ROWS {
         return Err(format!("limit must be between 1 and {MAX_ROWS}"));
     }
-    if let Some(dimension) = request.dimensions.iter().find(|item| !item.allowed_in(request.table)) {
-        return Err(format!("dimension {dimension:?} is not available for {}", request.table.name()));
+    if let Some(dimension) = request
+        .dimensions
+        .iter()
+        .find(|item| !item.allowed_in(request.table))
+    {
+        return Err(format!(
+            "dimension {dimension:?} is not available for {}",
+            request.table.name()
+        ));
     }
-    if let Some(measure) = request.measures.iter().find(|item| !item.allowed_in(request.table)) {
-        return Err(format!("measure {measure:?} is not available for {}", request.table.name()));
+    if let Some(measure) = request
+        .measures
+        .iter()
+        .find(|item| !item.allowed_in(request.table))
+    {
+        return Err(format!(
+            "measure {measure:?} is not available for {}",
+            request.table.name()
+        ));
     }
 
-    let mut selected = request.dimensions.iter().map(|item| item.column().to_string()).collect::<Vec<_>>();
-    selected.extend(request.measures.iter().map(|item| format!("SUM({}) AS {}", item.physical_column(request.table), item.column())));
+    let mut selected = request
+        .dimensions
+        .iter()
+        .map(|item| item.column().to_string())
+        .collect::<Vec<_>>();
+    selected.extend(request.measures.iter().map(|item| {
+        format!(
+            "SUM({}) AS {}",
+            item.physical_column(request.table),
+            item.column()
+        )
+    }));
     let group_by = if request.dimensions.is_empty() {
         String::new()
     } else {
-        format!(" GROUP BY {}", request.dimensions.iter().map(|item| item.column()).collect::<Vec<_>>().join(", "))
+        format!(
+            " GROUP BY {}",
+            request
+                .dimensions
+                .iter()
+                .map(|item| item.column())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
     };
     Ok(format!(
         "SELECT {} FROM {} WHERE workspace_id = '{}' AND date >= '{}' AND date <= '{}'{} ORDER BY 1 DESC LIMIT {}",
-        selected.join(", "), request.table.name(), request.workspace_id, request.start, request.end, group_by, request.limit
+        selected.join(", "),
+        request.table.name(),
+        request.workspace_id,
+        request.start,
+        request.end,
+        group_by,
+        request.limit
     ))
 }
 
@@ -171,10 +229,13 @@ mod tests {
 
     fn request() -> QueryRequest {
         QueryRequest {
-            workspace_id: "tenant-a".into(), table: Table::PerformanceDaily,
-            start: "2026-11-01".into(), end: "2026-11-30".into(),
+            workspace_id: "tenant-a".into(),
+            table: Table::PerformanceDaily,
+            start: "2026-11-01".into(),
+            end: "2026-11-30".into(),
             dimensions: vec![Dimension::Date, Dimension::CampaignId],
-            measures: vec![Measure::Spend, Measure::Conversions], limit: 500,
+            measures: vec![Measure::Spend, Measure::Conversions],
+            limit: 500,
         }
     }
 

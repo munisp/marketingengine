@@ -6,21 +6,24 @@
 | --- | --- |
 | Application lint | Passed |
 | TypeScript project check | Passed |
-| Application tests | 22 passed, including signed Keycloak/JWKS verification |
+| Application tests | 27 passed, including signed Keycloak/JWKS and five PostgreSQL schema/CRUD/RLS adapter tests |
 | Python analytics/workflow tests | 10 passed |
 | Python source compilation | Passed |
 | Temporal workflow/schedule imports | Passed |
 | Production build | Passed; route-level browser code splitting enabled |
 | PostgreSQL migrations | All three applied to a real PostgreSQL WASM engine |
 | PostgreSQL constraints/RLS | 12 checks passed; 22 tables with RLS enabled |
+| Production PostgreSQL adapter | All 22 table/column mappings, CRUD, upsert, shared-cost, tenant-isolation, and allocator-quarantine tests passed against real migrations |
+| Go ledger | Module resolution, formatting, tests, and vet passed; `go.sum` generated |
+| Rust DataFusion query | Formatting, four tests, and strict Clippy passed on Rust 1.88; `Cargo.lock` generated |
 | Deployment YAML/JSON | Parsed successfully |
 | Deployment contracts | Gateway claims, workload security, Dapr scopes, vendor coverage, migrations checked |
 | Credential scan | No embedded PAT/private-key material found in the project scan |
+| Production dependency audit | Zero known vulnerabilities; development-only transitive advisories remain tracked by npm |
 
 ## Not verified in this environment
 
-- Go compilation/tests and dependency checksum generation.
-- Rust compilation/tests, formatting, Clippy, and lockfile generation.
+- Clean-runner GitHub CI execution for the verified Go and Rust suites.
 - Live Temporal server workflow execution.
 - Heavy Flink, Spark, Delta, Ray, and Sedona cluster execution.
 - Live APISIX/Keycloak/open-appsec integration.
@@ -35,8 +38,8 @@ CI is configured to execute application, Python, Go, Rust, PostgreSQL, deploymen
 
 ## Required production work
 
-1. Port the hosted web MySQL/Drizzle CRUD adapter to PostgreSQL or provide a fully tested production PostgreSQL adapter. Preserve the hosted preview separately.
-2. Commit Go `go.sum` and Rust `Cargo.lock` after clean dependency resolution; make CI pass.
+1. Wire each production PostgreSQL caller through `withPostgresTenant`, preserve the hosted MySQL preview separately, and repeat RLS tests with the target server roles.
+2. Observe the committed Go `go.sum` and Rust `Cargo.lock` suites passing on clean-runner CI.
 3. Reconcile every vendor profile with a pinned official chart/operator version and run server-side validation.
 4. Implement any dedicated Graphed modules still marked catalog-only in `TRACEABILITY.md`.
 5. Build real credential adapters one provider at a time with contract tests, idempotency, cost capture, and explicit failure states.

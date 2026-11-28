@@ -4,7 +4,7 @@
 
 The manifests are a production target and validation source, not evidence of a deployed cluster. Vendor files under `deploy/vendors/` are deployment profiles: pin official chart/operator versions and reconcile profile keys against those exact versions before installation. No live Kubernetes, APISIX, Keycloak, Mojaloop, or lakehouse deployment has been certified here.
 
-**Cutover blocker:** the hosted web CRUD adapter currently requires MySQL. PostgreSQL migrations and Python persistence are ready for integration testing, but the web adapter must be ported before PostgreSQL can be called the complete production control plane.
+**Persistence boundary:** the hosted web preview continues to require MySQL. Production PostgreSQL callers use the separately tested `withPostgresTenant` adapter; do not point the preview connection at PostgreSQL. Live target-server wiring and role acceptance are still required before calling the production control plane deployed.
 
 ## Prerequisites
 
@@ -30,7 +30,7 @@ For gateway-managed browser SSO, build the web client with `VITE_AUTH_MODE=keycl
 
 Create secrets through the cluster secret manager, using the names referenced by the manifests:
 
-- `marketing-control-plane`: current web `database-url` until the PostgreSQL adapter cutover.
+- `marketing-control-plane`: hosted-preview web `database-url`; production PostgreSQL callers use their own runtime DSN.
 - `marketing-postgres`: allocator `dsn`.
 - `marketing-kimi`: optional `api-key` and `base-url`.
 - `kafka-client`: SASL `username` and `password`.
@@ -53,7 +53,9 @@ done
 npm run test:postgres
 ```
 
-Create separate migration, runtime, and allocator roles. Do not give runtime roles `BYPASSRLS`. Test tenant isolation with the real role hierarchy after applying to the target server; PGlite verification does not replace that environment test.
+Create separate migration, runtime, and allocator roles. Do not give runtime roles `BYPASSRLS`. Production CRUD uses `withPostgresTenant(pool, tenant, work)` from `api/queries/postgres.ts`; it holds one pooled connection, starts a transaction, sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and rolls back on failure. The 22-table Drizzle mapping is in `db/pg-schema.ts`.
+
+The application test suite executes adapter CRUD, upsert, shared-cost, tenant-isolation, and quarantine checks against the real migrations. Test tenant isolation again with the real target role hierarchy after applying to the target server; PGlite verification does not replace that environment test.
 
 ## Gateway and identity
 
@@ -110,7 +112,7 @@ Deploy OpenSearch, Wazuh, and OpenCTI in the security namespace. Configure authe
 ## Acceptance checklist
 
 - All CI jobs pass on a clean checkout, including Go and Rust.
-- Web PostgreSQL adapter cutover is implemented and tenant runtime tests pass.
+- Production PostgreSQL adapter tenant tests pass, and target-server callers use `withPostgresTenant` without bypassing RLS.
 - Real Keycloak/APISIX/open-appsec SSO, bearer, claim, and spoofing tests pass.
 - Real object-storage upload/read/delete passes and only keys persist.
 - Live Kimi structured output and quota degradation pass without a hardcoded model ID.
