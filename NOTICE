@@ -1,0 +1,28 @@
+Marketing Engine
+Copyright 2026 Marketing Engine contributors
+
+This product includes or integrates with software and publicly documented workflows from:
+
+- Graphed marketing-skills, Copyright Graphed contributors, MIT License:
+  https://github.com/graphed-inc/marketing-skills
+- Apache APISIX, Apache Flink, Apache Spark, Apache Kafka, Apache DataFusion,
+  Apache Sedona, and other Apache Software Foundation projects, Apache License 2.0.
+- TigerBeetle, Apache License 2.0: https://github.com/tigerbeetle/tigerbeetle
+- Mojaloop, Apache License 2.0: https://github.com/mojaloop
+- Temporal, MIT License: https://github.com/temporalio/temporal
+- Dapr, MIT License: https://github.com/dapr/dapr
+- Keycloak, Apache License 2.0: https://github.com/keycloak/keycloak
+- OpenCTI, Apache License 2.0: https://github.com/OpenCTI-Platform/opencti
+- Wazuh, GPL-2.0: https://github.com/wazuh/wazuh
+- OpenSearch, Apache License 2.0: https://github.com/opensearch-project/OpenSearch
+- Fluvio, Apache License 2.0: https://github.com/infinyon/fluvio
+- Kubecost, Apache License 2.0: https://github.com/kubecost/cost-analyzer-helm-chart
+- open-appsec, Apache License 2.0: https://github.com/openappsec/openappsec
+
+The architecture research also reviewed the public video at
+https://youtu.be/uJuxenfe-NU and https://www.graphed.com/. No affiliation or
+endorsement is implied. Third-party names remain the property of their owners.
+
+Dependency licenses also apply to packages resolved by npm, PyPI, Go modules,
+Cargo, container images, and Helm charts. Review those licenses when distributing
+combined binaries or deployment images.

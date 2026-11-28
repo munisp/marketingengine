@@ -1,0 +1,35 @@
+replicaCount: 3
+image:
+  repository: quay.io/keycloak/keycloak
+  tag: "26.4"
+command: ["start"]
+http:
+  relativePath: /
+proxy:
+  headers: xforwarded
+  enabled: true
+database:
+  vendor: postgres
+  hostname: postgres.data.svc.cluster.local
+  port: 5432
+  database: keycloak
+  username: keycloak
+  existingSecret: keycloak-postgres
+  existingSecretPasswordKey: password
+hostname:
+  hostname: identity.example.com
+  strict: true
+  strictBackchannel: true
+ingress:
+  enabled: true
+  hostname: identity.example.com
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production
+  tls: true
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    cpu: "2"
+    memory: 2Gi

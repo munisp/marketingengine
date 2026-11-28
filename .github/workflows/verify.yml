@@ -1,0 +1,110 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  application:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run check
+      - run: npm test
+      - run: npm run test:postgres
+      - run: npm run build
+
+  python:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/analytics-py
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e '.[test]' pyyaml
+      - run: pytest
+      - run: python -m compileall -q src
+      - run: python -c "import marketing_analytics.temporal_workflows, marketing_analytics.create_schedules"
+      - run: python ../../scripts/verify-deploy.py
+
+  ledger-go:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/ledger-go
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+      - run: go mod tidy
+      - run: test -z "$(gofmt -l .)"
+      - run: git diff --exit-code -- go.mod
+      - run: go test -mod=readonly ./...
+      - run: go vet ./...
+
+  query-rust:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/query-rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.88"
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/query-rs
+      - run: cargo generate-lockfile
+      - run: cargo fmt --check
+      - run: cargo test --locked
+      - run: cargo clippy --locked -- -D warnings
+
+  rendered-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pyyaml jsonschema
+      - run: python scripts/verify-deploy.py
+      - name: Install kubectl
+        run: |
+          curl -fsSLo kubectl "https://dl.k8s.io/release/v1.34.1/bin/linux/amd64/kubectl"
+          chmod +x kubectl
+          sudo mv kubectl /usr/local/bin/kubectl
+      - run: kubectl kustomize deploy > /tmp/marketing-rendered.yaml
+      - run: kubectl apply --dry-run=client --validate=false -f /tmp/marketing-rendered.yaml
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

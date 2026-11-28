@@ -1,0 +1,21 @@
+# Mojaloop scheme-adapter integration settings. This platform does not simulate
+# party lookup, quotes, JWS signing or settlement. Configure the official
+# Mojaloop deployment and PKI separately; missing configuration returns blocked.
+schemeAdapter:
+  endpointSecret: mojaloop-adapter
+  endpointKey: url
+  sourceFspKey: source-fsp
+  outbound:
+    autoAcceptParty: false
+    autoAcceptQuotes: false
+    useVersion: "1.1"
+  security:
+    jwsSign: true
+    jwsVerify: true
+    tls: true
+    mutualTLS: true
+    existingSecret: mojaloop-pki
+ledger:
+  tigerBeetleService: tigerbeetle.data.svc.cluster.local:3000
+  clusterId: 0
+  transferTopic: marketing.ledger.transfer.v1

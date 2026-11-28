@@ -1,0 +1,8 @@
+# Security-sensitive paths require repository-owner review.
+/deploy/apisix/ @munisp
+/deploy/keycloak/ @munisp
+/deploy/kubernetes/network-policies.yaml @munisp
+/deploy/postgres/ @munisp
+/api/keycloak-auth.ts @munisp
+/services/ledger-go/ @munisp
+/.github/workflows/ @munisp

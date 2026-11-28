@@ -1,0 +1,28 @@
+replicas: 3
+minimumMasterNodes: 2
+clusterName: marketing-security
+nodeGroup: master
+roles:
+  - master
+  - ingest
+  - data
+  - remote_cluster_client
+persistence:
+  enabled: true
+  size: 100Gi
+resources:
+  requests:
+    cpu: "1"
+    memory: 2Gi
+  limits:
+    cpu: "2"
+    memory: 4Gi
+opensearchJavaOpts: "-Xms1g -Xmx1g"
+config:
+  opensearch.yml:
+    plugins.security.ssl.http.enabled: true
+    plugins.security.audit.type: internal_opensearch
+    plugins.security.audit.config.disabled_rest_categories: []
+    plugins.security.audit.config.disabled_transport_categories: []
+# Supply admin and dashboard credentials through Kubernetes Secrets. Enable the
+# OpenSearch security plugin and TLS for transport and HTTP before exposure.

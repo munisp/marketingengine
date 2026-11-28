@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - kubernetes/namespaces.yaml
+  - kubernetes/application.yaml
+  - kubernetes/network-policies.yaml
+  - kubernetes/ingress.yaml
+  - dapr/components.yaml

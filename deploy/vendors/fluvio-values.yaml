@@ -1,0 +1,15 @@
+# Fluvio is intentionally limited to edge ingestion. Kafka remains the system
+# event backbone. Install the official Fluvio Helm chart in the fluvio namespace
+# and bridge edge topics through authenticated connectors into marketing.facts.v1.
+fluvio:
+  replicas: 3
+  persistence:
+    enabled: true
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi

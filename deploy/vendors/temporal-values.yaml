@@ -1,0 +1,43 @@
+server:
+  replicaCount: 2
+  config:
+    persistence:
+      default:
+        driver: sql
+        sql:
+          driver: postgres12
+          host: postgres.data.svc.cluster.local
+          port: 5432
+          database: temporal
+          user: temporal
+          existingSecret: temporal-postgres
+          secretKey: password
+          maxConns: 40
+          maxIdleConns: 10
+      visibility:
+        driver: sql
+        sql:
+          driver: postgres12
+          host: postgres.data.svc.cluster.local
+          port: 5432
+          database: temporal_visibility
+          user: temporal
+          existingSecret: temporal-postgres
+          secretKey: password
+          maxConns: 40
+          maxIdleConns: 10
+  metrics:
+    enabled: true
+web:
+  enabled: true
+  replicaCount: 2
+admintools:
+  enabled: true
+cassandra:
+  enabled: false
+elasticsearch:
+  enabled: false
+prometheus:
+  enabled: false
+grafana:
+  enabled: false

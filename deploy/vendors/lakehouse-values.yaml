@@ -1,0 +1,41 @@
+# Shared lakehouse scheduling defaults for Flink, Spark/Delta, Ray and Sedona.
+# Jobs use tenant/date-partitioned Parquet and object storage, not database blobs.
+objectStorage:
+  bucket: marketing-lakehouse
+  prefix: production
+  existingSecret: lakehouse-object-storage
+  endpointSecretKey: endpoint
+  accessKeySecretKey: access-key
+  secretKeySecretKey: secret-key
+  tls: true
+formats:
+  table: delta
+  files: parquet
+  compression: zstd
+  partitions: [fact_type, workspace_id, fact_date]
+flink:
+  checkpoints:
+    enabled: true
+    interval: 60s
+    mode: exactly_once
+    retention: retained-on-cancellation
+  highAvailability:
+    enabled: true
+    type: kubernetes
+  taskManagers: 3
+spark:
+  driverCores: 1
+  driverMemory: 2g
+  executorCores: 2
+  executorMemory: 4g
+  executorInstances: 3
+  deltaExtensions: "io.delta.sql.DeltaSparkSessionExtension"
+  deltaCatalog: "org.apache.spark.sql.delta.catalog.DeltaCatalog"
+ray:
+  headMemory: 4Gi
+  workerMemory: 4Gi
+  minWorkers: 1
+  maxWorkers: 6
+sedona:
+  allowedGeometryTypes: [POLYGON, MULTIPOLYGON]
+  prohibitedInputs: [latitude, longitude, h3_index, customer_key, ip_address]

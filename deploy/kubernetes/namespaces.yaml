@@ -1,0 +1,39 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: marketing
+  labels:
+    app.kubernetes.io/part-of: marketing-engine
+    kubernetes.io/metadata.name: marketing
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: data
+  labels:
+    app.kubernetes.io/part-of: marketing-engine
+    kubernetes.io/metadata.name: data
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: temporal
+  labels:
+    app.kubernetes.io/part-of: marketing-engine
+    kubernetes.io/metadata.name: temporal
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: security
+  labels:
+    app.kubernetes.io/part-of: marketing-engine
+    kubernetes.io/metadata.name: security
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: appsec-apisix
+  labels:
+    app.kubernetes.io/part-of: marketing-engine
+    kubernetes.io/metadata.name: appsec-apisix

@@ -1,0 +1,96 @@
+import { useState } from "react";
+import { Link, NavLink, Outlet } from "react-router";
+import {
+  ArrowUpRight,
+  BarChart3,
+  Blocks,
+  ChevronDown,
+  CircleDollarSign,
+  Database,
+  FileCheck2,
+  FolderKanban,
+  Globe2,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Palette,
+  Settings2,
+  Sparkles,
+  UsersRound,
+  X,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+import { useWorkspace } from "./workspace-provider";
+
+const navigation = [
+  { to: "/", label: "Executive ledger", icon: LayoutDashboard, end: true },
+  { to: "/campaigns", label: "Campaigns", icon: FolderKanban },
+  { to: "/owners", label: "Owner returns", icon: UsersRound },
+  { to: "/geography", label: "Geography", icon: Globe2 },
+  { to: "/creative", label: "Creative studio", icon: Palette },
+  { to: "/approvals", label: "Approvals", icon: FileCheck2 },
+  { to: "/data", label: "Data & sources", icon: Database },
+  { to: "/dashboards", label: "Dashboards", icon: BarChart3 },
+  { to: "/automations", label: "Kimi & automations", icon: Sparkles },
+  { to: "/settings", label: "Workspace settings", icon: Settings2 },
+];
+
+export function AppShell() {
+  const { workspaces, workspaceId, selectWorkspace, workspace, readOnlyDemo, isAuthenticated, user, logout } = useWorkspace();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  return (
+    <div className="app-frame">
+      <aside className={cn("sidebar", mobileOpen && "sidebar-open")}>
+        <div className="brand-row">
+          <Link to="/" className="brand" aria-label="Marketing Engine home">
+            <span className="brand-symbol" aria-hidden="true"><i /><i /><i /></span>
+            <span>MARKETING<br />ENGINE</span>
+          </Link>
+          <button className="icon-button mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close navigation"><X className="size-5" /></button>
+        </div>
+        <div className="workspace-select-wrap">
+          <label htmlFor="workspace-select">Workspace</label>
+          <div className="select-with-icon">
+            <select id="workspace-select" value={workspaceId ?? ""} onChange={(event) => selectWorkspace(Number(event.target.value))} disabled={!workspaceId}>
+              {workspaces.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            <ChevronDown className="size-4" aria-hidden="true" />
+          </div>
+          <div className="workspace-meta"><span className="live-dot" />{readOnlyDemo ? "Read-only public demo" : `${workspace?.role ?? "viewer"} access`}</div>
+        </div>
+        <nav className="primary-nav" aria-label="Product navigation">
+          {navigation.map(({ to, label, icon: Icon, end }) => (
+            <NavLink key={to} to={to} end={end} onClick={() => setMobileOpen(false)} className={({ isActive }) => cn("nav-link", isActive && "nav-active")}>
+              <Icon className="size-[17px]" strokeWidth={1.7} aria-hidden="true" />
+              <span>{label}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="open-source-note"><Blocks className="size-4" /><span>Warehouse-first.<br />Approval-gated.</span></div>
+          {isAuthenticated ? (
+            <div className="account-row">
+              <div className="account-copy"><strong>{user?.name ?? "Workspace user"}</strong><span>{user?.email ?? "Kimi account"}</span></div>
+              <button className="icon-button" onClick={logout} title="Sign out" aria-label="Sign out"><LogOut className="size-4" /></button>
+            </div>
+          ) : (
+            <Link to="/login" className="sign-in-link">Sign in with Kimi<ArrowUpRight className="size-4" /></Link>
+          )}
+        </div>
+      </aside>
+      {mobileOpen ? <button className="sidebar-scrim" onClick={() => setMobileOpen(false)} aria-label="Close navigation overlay" /> : null}
+      <div className="main-column">
+        <header className="mobile-header">
+          <button className="icon-button" onClick={() => setMobileOpen(true)} aria-label="Open navigation"><Menu className="size-5" /></button>
+          <Link to="/" className="brand"><span className="brand-symbol" aria-hidden="true"><i /><i /><i /></span><span>MARKETING ENGINE</span></Link>
+          <CircleDollarSign className="size-5 text-[var(--cyan)]" aria-hidden="true" />
+        </header>
+        <main className="main-content" id="main-content"><Outlet /></main>
+        <footer className="app-footer">
+          <span>Marketing Engine · Open measurement infrastructure</span>
+          <a href="https://github.com/munisp/marketingengine" target="_blank" rel="noreferrer">GitHub repository<ArrowUpRight className="size-3" /></a>
+        </footer>
+      </div>
+    </div>
+  );
+}

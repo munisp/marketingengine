@@ -1,0 +1,26 @@
+# Security event routing and retention policy for Wazuh, OpenCTI and OpenSearch.
+sources:
+  kubernetesAudit: true
+  apisixAccessLogs: true
+  applicationAuditLogs: true
+  daprLogs: true
+  temporalHistory: true
+  networkFlowLogs: true
+  hostRuntimeAlerts: true
+enrichment:
+  openCTI: true
+  wazuhRules: true
+  preserveTenantLabels: true
+  redactAuthorizationHeaders: true
+  redactCookies: true
+  redactPromptContent: true
+retention:
+  hotDays: 30
+  warmDays: 90
+  coldDays: 365
+alerts:
+  crossTenantAttempts: critical
+  repeatedOidcFailures: high
+  mojaloopSignatureFailures: critical
+  privilegedContainer: high
+  unexpectedEgress: high

@@ -1,0 +1,22 @@
+# CloudNativePG-compatible production intent. Prefer the operator and a Cluster
+# resource for failover, PITR, connection pooling and encrypted backups.
+instances: 3
+postgresql:
+  parameters:
+    shared_preload_libraries: "pg_stat_statements"
+    log_statement: "ddl"
+    log_connections: "on"
+    log_disconnections: "on"
+  pg_hba:
+    - hostssl all all 0.0.0.0/0 scram-sha-256
+storage:
+  size: 100Gi
+  storageClass: encrypted-block
+backup:
+  enabled: true
+  retentionPolicy: "30d"
+  scheduledBackups:
+    - name: daily
+      schedule: "0 0 1 * * *"
+monitoring:
+  enablePodMonitor: true

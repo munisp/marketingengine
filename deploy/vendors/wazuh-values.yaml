@@ -1,0 +1,26 @@
+# Wazuh manager/indexer/dashboard values for the official Kubernetes deployment.
+# Indexer storage and certificates are mandatory; do not expose port 1514/1515
+# publicly. Enroll agents with a dedicated enrollment secret and rotate it.
+manager:
+  replicas: 2
+  storage:
+    size: 50Gi
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+indexer:
+  replicas: 3
+  storage:
+    size: 100Gi
+dashboard:
+  replicas: 2
+  ingress:
+    enabled: true
+    host: wazuh.security.example.com
+    tlsSecretName: wazuh-dashboard-tls
+integrations:
+  openSearch:
+    endpoint: https://opensearch-cluster-master.security.svc.cluster.local:9200
+  openCTI:
+    endpoint: https://opencti.security.example.com

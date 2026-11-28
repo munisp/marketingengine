@@ -1,0 +1,117 @@
+"""Durable, idempotent Kubecost-to-control-plane workflow."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+
+import httpx
+from temporalio import activity, workflow
+from temporalio.common import RetryPolicy
+
+from .kubecost import AllocationRecord, parse_allocations
+from .postgres import PostgresControlPlane
+
+
+@dataclass(frozen=True)
+class KubecostWorkflowInput:
+    # Empty means the UTC day preceding the deterministic workflow start time.
+    cost_date: str = ""
+
+
+@dataclass(frozen=True)
+class KubecostWorkflowResult:
+    allocated: int
+    quarantined: int
+    cost_date: str
+
+
+class MarketingActivities:
+    def __init__(self, postgres_dsn: str, kubecost_url: str):
+        self.postgres_dsn = postgres_dsn
+        self.kubecost_url = kubecost_url.rstrip("/")
+        self._repository: PostgresControlPlane | None = None
+
+    async def repository(self) -> PostgresControlPlane:
+        if self._repository is None:
+            self._repository = await PostgresControlPlane.connect(self.postgres_dsn)
+        return self._repository
+
+    async def close(self) -> None:
+        if self._repository is not None:
+            await self._repository.close()
+
+    @activity.defn
+    async def fetch_kubecost_allocations(self, cost_date: str) -> dict:
+        day = date.fromisoformat(cost_date)
+        following = day + timedelta(days=1)
+        window = f"{day.isoformat()}T00:00:00Z,{following.isoformat()}T00:00:00Z"
+        async with httpx.AsyncClient(timeout=45) as client:
+            response = await client.get(
+                f"{self.kubecost_url}/model/allocation",
+                params={
+                    "window": window,
+                    "aggregate": os.getenv("KUBECOST_AGGREGATE", "namespace,label:workspace_id"),
+                    "accumulate": "true",
+                    "idle": "true",
+                },
+            )
+            response.raise_for_status()
+            return response.json()
+
+    @activity.defn
+    async def persist_allocated_costs(self, payloads: list[dict]) -> int:
+        records = [_record_from_payload(payload) for payload in payloads]
+        return await (await self.repository()).upsert_allocations(records)
+
+    @activity.defn
+    async def quarantine_unallocated_costs(self, payloads: list[dict]) -> int:
+        records = [_record_from_payload(payload) for payload in payloads]
+        return await (await self.repository()).quarantine_unallocated(records)
+
+
+def _record_from_payload(payload: dict) -> AllocationRecord:
+    return AllocationRecord(
+        allocation_key=str(payload["allocation_key"]),
+        workspace_id=int(payload["workspace_id"]) if payload["workspace_id"] is not None else None,
+        date=str(payload["date"]),
+        amount=Decimal(str(payload["amount"])),
+        external_event_id=str(payload["external_event_id"]),
+    )
+
+
+@workflow.defn(name="kubecost-allocation")
+class KubecostAllocationWorkflow:
+    @workflow.run
+    async def run(self, request: KubecostWorkflowInput) -> KubecostWorkflowResult:
+        # Validation and normalization are deterministic and happen inside workflow replay.
+        cost_date_text = request.cost_date or (workflow.now().date() - timedelta(days=1)).isoformat()
+        cost_date = date.fromisoformat(cost_date_text)
+        payload = await workflow.execute_activity_method(
+            MarketingActivities.fetch_kubecost_allocations,
+            cost_date_text,
+            start_to_close_timeout=timedelta(minutes=2),
+            retry_policy=RetryPolicy(maximum_attempts=4),
+        )
+        records = parse_allocations(payload, cost_date)
+        allocated = [record.as_payload() for record in records if record.workspace_id is not None]
+        quarantined = [record.as_payload() for record in records if record.workspace_id is None]
+        allocated_count = await workflow.execute_activity_method(
+            MarketingActivities.persist_allocated_costs,
+            allocated,
+            start_to_close_timeout=timedelta(minutes=2),
+            retry_policy=RetryPolicy(maximum_attempts=4),
+        ) if allocated else 0
+        quarantined_count = await workflow.execute_activity_method(
+            MarketingActivities.quarantine_unallocated_costs,
+            quarantined,
+            start_to_close_timeout=timedelta(minutes=2),
+            retry_policy=RetryPolicy(maximum_attempts=4),
+        ) if quarantined else 0
+        return KubecostWorkflowResult(allocated_count, quarantined_count, cost_date_text)
+
+
+def yesterday_utc() -> str:
+    return (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()

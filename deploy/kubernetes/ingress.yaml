@@ -1,0 +1,23 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: marketing-gateway
+  namespace: appsec-apisix
+  annotations:
+    openappsec.io/policy: open-appsec-best-practice-policy
+spec:
+  ingressClassName: appsec-apisix
+  tls:
+    - hosts: [marketing.example.com]
+      secretName: marketing-gateway-tls
+  rules:
+    - host: marketing.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: appsec-apisix
+                port:
+                  number: 80

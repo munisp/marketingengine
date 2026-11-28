@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/munisp/marketingengine/deploy/events/marketing-facts-v1.schema.json",
+  "title": "Marketing Engine normalized fact v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "event_time", "fact_type", "workspace_id", "fact_date", "source"],
+  "properties": {
+    "event_id": {"type": "string", "minLength": 8, "maxLength": 128},
+    "event_time": {"type": "string", "format": "date-time"},
+    "fact_type": {"enum": ["performance", "revenue", "cost", "geo", "ledger"]},
+    "workspace_id": {"type": "integer", "minimum": 1},
+    "campaign_id": {"type": ["integer", "null"], "minimum": 1},
+    "owner_id": {"type": ["integer", "null"], "minimum": 1},
+    "external_event_id": {"type": ["string", "null"], "maxLength": 255},
+    "fact_date": {"type": "string", "format": "date"},
+    "source": {"type": "string", "maxLength": 40},
+    "attribution_model": {"enum": ["last_click", "first_click", "linear", null]},
+    "attribution_weight": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+    "customer_key": {"type": ["string", "null"], "maxLength": 255},
+    "is_new_customer": {"type": ["boolean", "null"]},
+    "country_code": {"type": ["string", "null"], "pattern": "^[A-Z]{2}$"},
+    "region_code": {"type": ["string", "null"], "maxLength": 20},
+    "category": {"enum": ["ai_tool", "media", "infrastructure", "payment", "creator", null]},
+    "provider": {"type": ["string", "null"], "maxLength": 120},
+    "currency": {"type": ["string", "null"], "pattern": "^[A-Z]{3}$"},
+    "debit_account": {"type": ["integer", "null"], "minimum": 1},
+    "credit_account": {"type": ["integer", "null"], "minimum": 1},
+    "tigerbeetle_transfer_id": {"type": ["string", "null"], "maxLength": 80},
+    "spend": {"type": ["number", "null"], "minimum": 0},
+    "revenue": {"type": ["number", "null"], "minimum": 0},
+    "ltv_revenue": {"type": ["number", "null"], "minimum": 0},
+    "platform_revenue": {"type": ["number", "null"], "minimum": 0},
+    "amount": {"type": ["number", "null"], "minimum": 0},
+    "amount_minor": {"type": ["integer", "null"], "minimum": 1},
+    "impressions": {"type": ["integer", "null"], "minimum": 0},
+    "clicks": {"type": ["integer", "null"], "minimum": 0},
+    "conversions": {"type": ["number", "null"], "minimum": 0},
+    "new_customers": {"type": ["integer", "null"], "minimum": 0}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"fact_type": {"const": "performance"}}},
+      "then": {
+        "required": ["campaign_id", "spend", "platform_revenue", "impressions", "clicks", "conversions"],
+        "properties": {"campaign_id": {"type": "integer", "minimum": 1}}
+      }
+    },
+    {
+      "if": {"properties": {"fact_type": {"const": "revenue"}}},
+      "then": {
+        "required": ["campaign_id", "external_event_id", "customer_key", "revenue", "ltv_revenue", "attribution_model", "attribution_weight"],
+        "properties": {"campaign_id": {"type": "integer", "minimum": 1}}
+      }
+    },
+    {
+      "if": {"properties": {"fact_type": {"const": "cost"}}},
+      "then": {"required": ["external_event_id", "category", "provider", "amount"]}
+    },
+    {
+      "if": {"properties": {"fact_type": {"const": "geo"}}},
+      "then": {
+        "required": ["campaign_id", "country_code", "region_code", "spend", "revenue", "clicks", "conversions"],
+        "properties": {
+          "campaign_id": {"type": "integer", "minimum": 1},
+          "customer_key": {"type": "null"},
+          "owner_id": {"type": ["integer", "null"], "minimum": 1}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"fact_type": {"const": "ledger"}}},
+      "then": {"required": ["external_event_id", "currency", "debit_account", "credit_account", "amount_minor"]}
+    }
+  ]
+}

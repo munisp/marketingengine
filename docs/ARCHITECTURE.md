@@ -1,0 +1,108 @@
+# Architecture
+
+## Design intent
+
+Marketing Engine separates analytical reads from controlled writes. Ad platforms, commerce systems, CRMs, files, and internal ledgers produce normalized facts. The warehouse and lakehouse answer questions. External mutations travel through a separate proposal, validation, approval, execution, and audit path.
+
+This avoids three common failure modes: treating ad-platform-reported revenue as complete ROI, allowing an agent to mutate spend directly, and trusting a caller-supplied tenant identifier.
+
+## Runtime planes
+
+### Experience and control plane
+
+- React 19, TypeScript, Vite, Tailwind, and shadcn/ui provide the product interface and PWA.
+- Hono and tRPC expose validated application APIs; REST is used for ingestion, health, OAuth, and non-tRPC callers.
+- The hosted preview uses MySQL/Drizzle. Production PostgreSQL migrations and Python persistence exist, but the web CRUD adapter still requires a PostgreSQL port before production cutover.
+- Keycloak provides self-hosted OIDC. Hosted preview authentication uses Kimi OAuth.
+- APISIX terminates external traffic, verifies OIDC, rate-limits requests, and replaces tenant headers from verified claims. open-appsec protects the gateway.
+- Dapr supplies scoped Kafka pub/sub and Redis state components. Direct service clients remain where deterministic ledger and event semantics require them.
+
+### Event plane
+
+Kafka is the only primary event backbone. The versioned contract is `marketing.facts.v1`; its JSON Schema rejects unknown fields and applies fact-specific requirements.
+
+Fluvio is restricted to lightweight edge ingestion. Edge records must be normalized and validated into the Kafka contract; Fluvio does not become an independent system of record.
+
+Fact classes:
+
+- `performance_daily`: delivery, spend, and platform-reported revenue.
+- `revenue_events`: order/customer value and attribution weight.
+- `cost_events`: AI, media, creator, payment, and infrastructure operating cost.
+- `geo_metrics`: coarse country/region campaign and revenue geography.
+- `ledger_transfers`: internal or Mojaloop-linked financial transfer references.
+
+### Lakehouse plane
+
+1. Flink consumes Kafka JSON, validates required fields, checkpoints exactly once every 60 seconds, and writes Parquet partitioned by `fact_type`, `workspace_id`, and `fact_date`.
+2. Delta Lake supplies transactional table semantics and tenant/date merge keys.
+3. Spark unions performance, attributed revenue, and campaign-assigned costs before aggregation. Workspace aggregates add null-campaign/shared costs exactly once.
+4. ClickHouse stores serving aggregates using `ReplacingMergeTree(updated_at)`. Queries must use `FINAL` or aggregate by the full key; raw `SELECT` without deduplication is incorrect.
+5. Rust/DataFusion registers Parquet datasets and exposes only allowlisted tables, dimensions, and measures. It rejects raw SQL, invalid dates, cross-tenant headers, and unbounded queries.
+6. Ray computes Decimal-compatible workspace ROI across Parquet files. It preserves zero attribution weights and does not turn shared costs into campaign costs.
+7. Sedona joins only coarse aggregates to administrative polygons. Coordinates, H3 cells, customer keys, IP addresses, and input geometry are rejected.
+
+### Durable operations
+
+Temporal schedules the Kubecost workflow at 02:00 UTC for the preceding UTC day. Reads have bounded retries. Normalization is deterministic. PostgreSQL writes use deterministic external event IDs and transaction-local tenant context.
+
+Kubecost labels accepted by the allocator are `workspace_id` and `marketingengine.io/workspace-id`. Unknown and `__unallocated__` allocations are written to an allocator-only quarantine table. Shared infrastructure affects workspace totals only.
+
+### Financial plane
+
+Go owns ingestion connectors, gateway integration, TigerBeetle, Mojaloop, and related workers.
+
+TigerBeetle transfers use deterministic IDs. `TransferCreated` and `TransferExists` are accepted as successful/idempotent posting outcomes. A Kafka publication failure after posting returns the posted outcome with retry-safe metadata instead of pretending the ledger write did not happen.
+
+The Mojaloop bridge forwards only the validated transfer object to a configured scheme adapter. It does not implement or simulate party lookup, quote agreement, JWS signing, settlement, or DFSP authorization. Workspace, destination, and transfer body checks are mandatory.
+
+## Language responsibilities
+
+| Language | Responsibility |
+| --- | --- |
+| Go | Ingestion, connectors, gateway integration, Mojaloop, TigerBeetle, Kafka workers |
+| Rust | DataFusion/Parquet query execution and strict query allowlists |
+| Python | Kimi/data agents, Temporal workflows, Flink/Spark jobs, Ray ROI, Sedona geography |
+
+TypeScript is used for the product shell and hosted application adapter. This does not replace the Go/Rust/Python ownership of the production data services.
+
+## Stack responsibilities
+
+| Technology | Role |
+| --- | --- |
+| PostgreSQL | Production control plane, workflow records, RLS-protected facts |
+| ClickHouse | Deduplicated analytical serving |
+| Delta Lake + Parquet | Durable, versioned lakehouse facts |
+| Kafka | Primary event backbone |
+| Fluvio | Edge ingestion only |
+| Temporal | Durable schedules and retry-safe workflows |
+| Dapr | Service integration, scoped pub/sub and state |
+| Redis | Controlled cache/state, never a system of record |
+| APISIX + open-appsec | Protected API gateway |
+| Keycloak | OIDC identity and workspace claims |
+| Mojaloop + TigerBeetle | Payment interoperability and deterministic ledger posting |
+| OpenCTI + Wazuh + OpenSearch | Threat intelligence, detection, audit search |
+| Kubecost | Infrastructure allocation and unallocated-cost quarantine |
+| Kubernetes | Workload isolation, policies, probes, and resource budgets |
+
+## Identity and tenant flow
+
+1. APISIX verifies the Keycloak token and audience.
+2. APISIX clears any incoming `X-Workspace-ID` and sets it only from the verified `workspace_id` claim.
+3. The web application verifies the JWT again using JWKS, issuer, audience, expiry, and accepted algorithms.
+4. Application queries enforce workspace membership and role permissions.
+5. Go/Rust services require the request body's workspace to match the verified header.
+6. PostgreSQL production queries set transaction-local `app.workspace_id`; forced RLS applies tenant policies.
+7. Database roles must not be superusers, table owners with bypass rights, or members with `BYPASSRLS`.
+
+## Idempotency and consistency
+
+- Facts use tenant-scoped external keys and upserts.
+- Delta merges include tenant and date keys.
+- TigerBeetle transfer IDs are deterministic.
+- Temporal activities separate external reads from idempotent persistence.
+- No automatic retry is applied to billed or side-effecting AI calls.
+- Stored files persist object keys, while short-lived download URLs are generated only on demand.
+
+## Production boundary
+
+Deployment files describe the production target, but static configuration is not evidence of a live cluster. The web PostgreSQL adapter, live OIDC/gateway integration, real object storage, provider credentials, heavy lakehouse jobs, and Go/Rust clean-environment builds remain explicit acceptance gates in `VERIFICATION.md`.

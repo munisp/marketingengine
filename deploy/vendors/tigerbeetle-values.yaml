@@ -1,0 +1,20 @@
+# TigerBeetle is deployed as a replicated deterministic financial ledger, never
+# as a cache. Use an odd replica count and persistent block storage. Account and
+# transfer creation remains idempotent through deterministic IDs.
+clusterId: 0
+replicaCount: 3
+addresses:
+  - tigerbeetle-0.tigerbeetle.data.svc.cluster.local:3000
+  - tigerbeetle-1.tigerbeetle.data.svc.cluster.local:3000
+  - tigerbeetle-2.tigerbeetle.data.svc.cluster.local:3000
+storage:
+  size: 100Gi
+  storageClass: encrypted-block
+  dataFile: /var/lib/tigerbeetle/data.tigerbeetle
+resources:
+  requests:
+    cpu: "1"
+    memory: 2Gi
+  limits:
+    cpu: "4"
+    memory: 8Gi

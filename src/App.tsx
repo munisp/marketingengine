@@ -1,10 +1,41 @@
-import { Routes, Route } from 'react-router'
-import Home from './pages/Home'
+import { lazy, Suspense } from "react";
+import { Route, Routes } from "react-router";
+import { AppShell } from "@/components/product/app-shell";
+
+const Overview = lazy(() => import("@/pages/Overview"));
+const Campaigns = lazy(() => import("@/pages/Campaigns"));
+const Owners = lazy(() => import("@/pages/Owners"));
+const Geography = lazy(() => import("@/pages/Geography"));
+const Creative = lazy(() => import("@/pages/Creative"));
+const Approvals = lazy(() => import("@/pages/Approvals"));
+const Data = lazy(() => import("@/pages/Data"));
+const Dashboards = lazy(() => import("@/pages/Dashboards"));
+const Automations = lazy(() => import("@/pages/Automations"));
+const Settings = lazy(() => import("@/pages/Settings"));
+const Embed = lazy(() => import("@/pages/Embed"));
+const Login = lazy(() => import("@/pages/Login"));
+const NotFound = lazy(() => import("@/pages/NotFound"));
 
 export default function App() {
   return (
-    <Routes>
-      <Route path="/" element={<Home />} />
-    </Routes>
-  )
+    <Suspense fallback={<div className="route-loading" role="status">Loading workspace view…</div>}>
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route index element={<Overview />} />
+          <Route path="campaigns" element={<Campaigns />} />
+          <Route path="owners" element={<Owners />} />
+          <Route path="geography" element={<Geography />} />
+          <Route path="creative" element={<Creative />} />
+          <Route path="approvals" element={<Approvals />} />
+          <Route path="data" element={<Data />} />
+          <Route path="dashboards" element={<Dashboards />} />
+          <Route path="automations" element={<Automations />} />
+          <Route path="settings" element={<Settings />} />
+        </Route>
+        <Route path="embed/:token" element={<Embed />} />
+        <Route path="login" element={<Login />} />
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </Suspense>
+  );
 }

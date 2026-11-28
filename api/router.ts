@@ -1,0 +1,25 @@
+import { authRouter } from "./auth-router";
+import { workspaceRouter } from "./workspace-router";
+import { dataRouter } from "./data-router";
+import { creativeRouter } from "./creative-router";
+import { approvalRouter } from "./approval-router";
+import { agentRouter } from "./agent-router";
+import { toolRouter } from "./tool-router";
+import { storageRouter } from "./storage-router";
+import { tokenRouter } from "./token-router";
+import { createRouter, publicQuery } from "./middleware";
+
+export const appRouter = createRouter({
+  ping: publicQuery.query(() => ({ ok: true, ts: Date.now() })),
+  auth: authRouter,
+  workspace: workspaceRouter,
+  data: dataRouter,
+  creative: creativeRouter,
+  approval: approvalRouter,
+  agent: agentRouter,
+  tool: toolRouter,
+  storage: storageRouter,
+  token: tokenRouter,
+});
+
+export type AppRouter = typeof appRouter;

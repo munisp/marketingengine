@@ -1,0 +1,18 @@
+rbac:
+  create: true
+service:
+  type: LoadBalancer
+appsec:
+  mode: standalone
+  agentToken: ""
+  persistence:
+    enabled: true
+ingress-controller:
+  enabled: true
+  config:
+    kubernetes:
+      ingressClass: appsec-apisix
+  gatewayProxy:
+    createDefault: true
+# Set appsec.userEmail and, for managed mode, appsec.agentToken at install time.
+# Use an RWX storage class for appsec.persistence.learning.storageClass.

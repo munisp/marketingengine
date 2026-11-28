@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "marketing-engine-analytics"
+version = "0.1.0"
+description = "Temporal, Flink, Spark, Sedona, Ray and Kubecost workers for Marketing Engine"
+requires-python = ">=3.12"
+dependencies = [
+  "asyncpg>=0.30,<1",
+  "httpx>=0.28,<1",
+  "temporalio>=1.18,<2",
+]
+
+[project.optional-dependencies]
+ray = ["ray[data]>=2.49,<3", "pyarrow>=20,<23"]
+spark = ["pyspark>=4.0,<4.1", "delta-spark>=4.0,<4.1", "apache-sedona>=1.8,<1.9"]
+flink = ["apache-flink>=2.1,<2.2"]
+test = ["pytest>=8.4,<10", "pytest-asyncio>=1.2,<2", "jsonschema>=4.25,<5"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/marketing_analytics"]

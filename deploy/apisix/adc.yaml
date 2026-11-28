@@ -1,0 +1,106 @@
+# APISIX declarative configuration. Environment references are resolved by
+# APISIX; no credentials are stored in this repository.
+routes:
+  - id: marketing-web-health
+    uri: /healthz
+    methods: [GET]
+    upstream:
+      type: roundrobin
+      nodes:
+        "marketing-web.marketing.svc.cluster.local:3000": 1
+
+  - id: marketing-web
+    uri: /*
+    plugins:
+      openid-connect:
+        client_id: "$ENV://OIDC_CLIENT_ID"
+        client_secret: "$ENV://OIDC_CLIENT_SECRET"
+        discovery: "$ENV://OIDC_DISCOVERY"
+        redirect_uri: "$ENV://OIDC_REDIRECT_URI"
+        scope: openid email profile workspace
+        bearer_only: false
+        use_pkce: true
+        use_nonce: true
+        ssl_verify: true
+        token_signing_alg_values_expected: RS256
+        accept_unsupported_alg: false
+        set_access_token_header: true
+        set_id_token_header: false
+        set_userinfo_header: false
+        claim_validator:
+          audience:
+            required: true
+            match_with_client_id: true
+        upstream_headers:
+          - header: X-Workspace-ID
+            path: [workspace_id]
+        session:
+          secret: "$ENV://OIDC_SESSION_SECRET"
+          cookie_secure: true
+          cookie_http_only: true
+          cookie_same_site: Lax
+      limit-req:
+        rate: 20
+        burst: 40
+        key: remote_addr
+        rejected_code: 429
+      proxy-rewrite:
+        headers:
+          set:
+            X-Forwarded-Proto: https
+    upstream:
+      type: roundrobin
+      nodes:
+        "marketing-web.marketing.svc.cluster.local:3000": 1
+
+  - id: marketing-ledger
+    uri: /v1/ledger/*
+    methods: [POST]
+    plugins: &service_auth
+      openid-connect:
+        client_id: "$ENV://OIDC_CLIENT_ID"
+        client_secret: "$ENV://OIDC_CLIENT_SECRET"
+        discovery: "$ENV://OIDC_DISCOVERY"
+        scope: openid workspace
+        bearer_only: true
+        use_jwks: true
+        ssl_verify: true
+        token_signing_alg_values_expected: RS256
+        accept_unsupported_alg: false
+        set_access_token_header: true
+        set_id_token_header: false
+        set_userinfo_header: false
+        claim_validator:
+          audience:
+            required: true
+            match_with_client_id: true
+        upstream_headers:
+          - header: X-Workspace-ID
+            path: [workspace_id]
+      limit-req:
+        rate: 10
+        burst: 20
+        key: remote_addr
+        rejected_code: 429
+    upstream:
+      type: roundrobin
+      nodes:
+        "marketing-ledger.marketing.svc.cluster.local:8080": 1
+
+  - id: marketing-mojaloop
+    uri: /v1/mojaloop/*
+    methods: [POST]
+    plugins: *service_auth
+    upstream:
+      type: roundrobin
+      nodes:
+        "marketing-ledger.marketing.svc.cluster.local:8080": 1
+
+  - id: marketing-query
+    uri: /v1/analytics/*
+    methods: [POST]
+    plugins: *service_auth
+    upstream:
+      type: roundrobin
+      nodes:
+        "marketing-query.marketing.svc.cluster.local:8080": 1

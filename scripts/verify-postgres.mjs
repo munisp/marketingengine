@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+
+const db = new PGlite();
+const migrations = "deploy/postgres/migrations";
+const results = [];
+
+async function expectRejection(label, operation) {
+  await assert.rejects(operation, label);
+  results.push(label);
+}
+
+try {
+  for (const file of readdirSync(migrations).sort()) {
+    await db.exec(readFileSync(`${migrations}/${file}`, "utf8"));
+    results.push(`migration ${file}`);
+  }
+
+  await db.exec(`
+    CREATE ROLE marketing_runtime NOLOGIN;
+    GRANT USAGE ON SCHEMA public TO marketing_runtime;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO marketing_runtime;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO marketing_runtime;
+  `);
+
+  await db.query(`INSERT INTO users (id, union_id, email) VALUES
+    (1, 'tenant-one-owner', 'one@example.com'),
+    (2, 'tenant-two-owner', 'two@example.com')`);
+  await db.query(`INSERT INTO workspaces (id, name, slug) VALUES
+    (101, 'Tenant One', 'tenant-one'),
+    (202, 'Tenant Two', 'tenant-two')`);
+  await db.query(`INSERT INTO memberships (workspace_id, user_id, role) VALUES
+    (101, 1, 'owner'), (202, 2, 'owner')`);
+  await db.query(`INSERT INTO campaigns
+    (id, workspace_id, owner_id, name, channel) VALUES
+    (1001, 101, 1, 'Tenant One Campaign', 'google'),
+    (1002, 202, 2, 'Tenant Two Campaign', 'meta')`);
+  await db.query(`INSERT INTO cost_events
+    (workspace_id, campaign_id, owner_id, external_event_id, date, category, provider, amount)
+    VALUES (202, 1002, 2, 'tenant-two-cost', '2026-11-01', 'infrastructure', 'kubecost', 20)`);
+
+  await db.exec("SET ROLE marketing_runtime");
+  await db.query("SELECT set_config('app.workspace_id', '101', false)");
+
+  const visibleCosts = await db.query("SELECT external_event_id FROM cost_events ORDER BY external_event_id");
+  assert.equal(visibleCosts.rows.length, 0, "tenant one cannot read tenant two costs");
+  results.push("cross-tenant SELECT isolation");
+
+  await db.query(`INSERT INTO cost_events
+    (workspace_id, campaign_id, owner_id, external_event_id, date, category, provider, amount)
+    VALUES (101, 1001, 1, 'tenant-one-campaign-cost', '2026-11-01', 'ai_tool', 'kimi', 12.50)`);
+  await db.query(`INSERT INTO cost_events
+    (workspace_id, campaign_id, owner_id, external_event_id, date, category, provider, amount)
+    VALUES (101, NULL, NULL, 'tenant-one-shared-cost', '2026-11-01', 'infrastructure', 'kubecost', 7.50)`);
+  const ownCosts = await db.query("SELECT campaign_id, amount FROM cost_events ORDER BY external_event_id");
+  assert.equal(ownCosts.rows.length, 2);
+  assert.equal(ownCosts.rows.find((row) => row.campaign_id === null).amount, "7.50");
+  results.push("campaign and shared workspace costs");
+
+  await expectRejection("cross-tenant INSERT blocked", () => db.query(`INSERT INTO cost_events
+    (workspace_id, campaign_id, owner_id, external_event_id, date, category, provider, amount)
+    VALUES (202, 1002, 2, 'cross-tenant-write', '2026-11-01', 'infrastructure', 'kubecost', 1)`));
+
+  await expectRejection("shared cost cannot have an owner", () => db.query(`INSERT INTO cost_events
+    (workspace_id, campaign_id, owner_id, external_event_id, date, category, provider, amount)
+    VALUES (101, NULL, 1, 'invalid-shared-cost', '2026-11-01', 'creator', 'creator', 1)`));
+
+  await expectRejection("precise H3 geography rejected", () => db.query(`INSERT INTO geo_metrics
+    (workspace_id, campaign_id, owner_id, date, country_code, region_code, h3_index)
+    VALUES (101, 1001, 1, '2026-11-01', 'NG', 'LA', '88754e6499fffff')`));
+
+  await expectRejection("same-person approval rejected", () => db.query(`INSERT INTO approvals
+    (workspace_id, requested_by, reviewed_by, title, action_type, rationale, payload, status)
+    VALUES (101, 1, 1, 'Increase budget', 'budget_change', 'test', '{}', 'approved')`));
+
+  await expectRejection("quarantine requires allocator privilege", () => db.query(`INSERT INTO unallocated_cost_events
+    (external_event_id, allocation_key, date, provider, amount, payload)
+    VALUES ('unknown-cost', 'namespace/shared', '2026-11-01', 'kubecost', 5, '{}')`));
+
+  await db.query("SELECT set_config('app.cost_allocator', 'on', false)");
+  await db.query(`INSERT INTO unallocated_cost_events
+    (external_event_id, allocation_key, date, provider, amount, payload)
+    VALUES ('unknown-cost', 'namespace/shared', '2026-11-01', 'kubecost', 5, '{}')`);
+  const quarantined = await db.query("SELECT external_event_id FROM unallocated_cost_events");
+  assert.equal(quarantined.rows.length, 1);
+  results.push("allocator-only unallocated cost quarantine");
+
+  const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
+    WHERE schemaname = 'public' ORDER BY tablename`);
+  assert.equal(tables.rows.length, 22);
+  assert.ok(tables.rows.every((table) => table.rowsecurity));
+  results.push("22 tables with RLS enabled");
+
+  console.log(`PostgreSQL verification passed (${results.length} checks)`);
+  for (const result of results) console.log(`  ✓ ${result}`);
+} finally {
+  await db.close();
+}

@@ -1,0 +1,22 @@
+# OpenCTI deployment values. Supply all tokens and passwords using an external
+# secret manager. OpenCTI connectors are restricted to the security namespace.
+replicas: 2
+persistence:
+  enabled: true
+  size: 50Gi
+env:
+  OPENCTI_ADMIN_EMAIL: security-admin@example.com
+  APP__BASE_URL: https://opencti.security.example.com
+  APP__GRAPHQL__PLAYGROUND__ENABLED: "false"
+  APP__TELEMETRY__ENABLED: "false"
+  REDIS__HOSTNAME: redis-master.redis.svc.cluster.local
+  ELASTICSEARCH__URL: https://opensearch-cluster-master.security.svc.cluster.local:9200
+  MINIO__ENDPOINT: minio.security.svc.cluster.local
+  RABBITMQ__HOSTNAME: rabbitmq.security.svc.cluster.local
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    cpu: "2"
+    memory: 4Gi

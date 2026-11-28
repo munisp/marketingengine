@@ -1,0 +1,22 @@
+global:
+  grafana:
+    enabled: false
+  prometheus:
+    enabled: true
+kubecostModel:
+  etlBucketConfigSecret: ""
+  warmCache: true
+  warmSavingsCache: true
+  maxQueryConcurrency: 4
+kubecostFrontend:
+  replicas: 2
+reporting:
+  logCollection: true
+prometheus:
+  server:
+    global:
+      external_labels:
+        cluster_id: marketing-production
+# Kubecost allocations are read by the Temporal worker. Workloads without a
+# workspace_id or marketingengine.io/workspace-id label are quarantined, not
+# guessed into a tenant. Namespace infrastructure is intentionally shared.

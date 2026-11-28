@@ -1,0 +1,23 @@
+# ClickHouse cluster intent for the Altinity operator. Keep JDBC publication
+# append-only and query ReplacingMergeTree tables with FINAL or key aggregation.
+cluster:
+  shards: 2
+  replicas: 2
+  zookeeper:
+    enabled: true
+persistence:
+  enabled: true
+  size: 200Gi
+  storageClass: encrypted-block
+resources:
+  requests:
+    cpu: "1"
+    memory: 4Gi
+  limits:
+    cpu: "8"
+    memory: 16Gi
+security:
+  tls:
+    enabled: true
+    existingSecret: clickhouse-tls
+  existingSecret: clickhouse-credentials

@@ -1,0 +1,25 @@
+architecture: replication
+auth:
+  existingSecret: redis-client
+  existingSecretPasswordKey: password
+tls:
+  enabled: true
+  authClients: true
+  existingSecret: redis-tls
+master:
+  persistence:
+    enabled: true
+    size: 20Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+replica:
+  replicaCount: 2
+  persistence:
+    enabled: true
+    size: 20Gi
+sentinel:
+  enabled: true
+networkPolicy:
+  enabled: true

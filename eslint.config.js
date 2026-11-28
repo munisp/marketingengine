@@ -20,4 +20,14 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    // shadcn/ui modules intentionally co-locate components and variants.
+    files: ['src/components/ui/**/*.tsx', 'src/providers/**/*.tsx', 'src/components/product/workspace-provider.tsx'],
+    rules: { 'react-refresh/only-export-components': 'off' },
+  },
+  {
+    // These generated form/layout surfaces synchronize external data into drafts.
+    files: ['src/components/AuthLayout.tsx', 'src/pages/Settings.tsx'],
+    rules: { 'react-hooks/set-state-in-effect': 'off' },
+  },
 ])

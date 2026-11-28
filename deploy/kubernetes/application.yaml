@@ -1,0 +1,339 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: marketing-runtime
+  namespace: marketing
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lakehouse-facts
+  namespace: marketing
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: lakehouse
+  resources:
+    requests:
+      storage: 100Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: marketing-web
+  namespace: marketing
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: marketing-web
+  template:
+    metadata:
+      labels:
+        app: marketing-web
+      annotations:
+        dapr.io/enabled: "true"
+        dapr.io/app-id: marketing-web
+        dapr.io/app-port: "3000"
+    spec:
+      serviceAccountName: marketing-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: ghcr.io/munisp/marketing-engine:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: marketing-control-plane
+                  key: database-url
+            - name: KEYCLOAK_ISSUER
+              value: "https://identity.example.com/realms/marketing"
+            - name: KEYCLOAK_AUDIENCE
+              value: marketing-gateway
+            - name: KEYCLOAK_JWKS_URL
+              value: "https://identity.example.com/realms/marketing/protocol/openid-connect/certs"
+            - name: KIMI_AGENTGW_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: marketing-kimi
+                  key: api-key
+                  optional: true
+            - name: KIMI_AGENTGW_BASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: marketing-kimi
+                  key: base-url
+                  optional: true
+            - name: APP_ID
+              value: marketing-engine
+          resources:
+            requests:
+              cpu: 250m
+              memory: 384Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: marketing-web
+  namespace: marketing
+spec:
+  selector:
+    app: marketing-web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: marketing-ledger
+  namespace: marketing
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: marketing-ledger
+  template:
+    metadata:
+      labels:
+        app: marketing-ledger
+      annotations:
+        dapr.io/enabled: "true"
+        dapr.io/app-id: marketing-ledger
+        dapr.io/app-port: "8080"
+    spec:
+      serviceAccountName: marketing-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ledger
+          image: ghcr.io/munisp/marketing-engine-ledger:latest
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: TIGERBEETLE_ADDRESSES
+              value: tigerbeetle.data.svc.cluster.local:3000
+            - name: TIGERBEETLE_CLUSTER_ID
+              value: "0"
+            - name: KAFKA_BROKERS
+              value: kafka.kafka.svc.cluster.local:9092
+            - name: KAFKA_LEDGER_TOPIC
+              value: marketing.ledger.transfer.v1
+            - name: MOJALOOP_SCHEME_ADAPTER_URL
+              valueFrom:
+                secretKeyRef:
+                  name: mojaloop-adapter
+                  key: url
+                  optional: true
+            - name: MOJALOOP_SOURCE_FSP
+              valueFrom:
+                secretKeyRef:
+                  name: mojaloop-adapter
+                  key: source-fsp
+                  optional: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: marketing-ledger
+  namespace: marketing
+spec:
+  selector:
+    app: marketing-ledger
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: marketing-query
+  namespace: marketing
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: marketing-query
+  template:
+    metadata:
+      labels:
+        app: marketing-query
+    spec:
+      serviceAccountName: marketing-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: query
+          image: ghcr.io/munisp/marketing-engine-query:latest
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: QUERY_TABLES
+              value: "performance_daily=/facts/performance_daily,revenue_events=/facts/revenue_events,cost_events=/facts/cost_events,geo_metrics=/facts/geo_metrics"
+            - name: RUST_LOG
+              value: info,tower_http=info
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          volumeMounts:
+            - name: facts
+              mountPath: /facts
+              readOnly: true
+      volumes:
+        - name: facts
+          persistentVolumeClaim:
+            claimName: lakehouse-facts
+            readOnly: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: marketing-query
+  namespace: marketing
+spec:
+  selector:
+    app: marketing-query
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: marketing-temporal-worker
+  namespace: marketing
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: marketing-temporal-worker
+  template:
+    metadata:
+      labels:
+        app: marketing-temporal-worker
+    spec:
+      serviceAccountName: marketing-runtime
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: ghcr.io/munisp/marketing-engine-analytics:latest
+          command: [python]
+          args: [-m, marketing_analytics.temporal_worker]
+          env:
+            - name: TEMPORAL_ADDRESS
+              value: temporal-frontend.temporal.svc.cluster.local:7233
+            - name: TEMPORAL_NAMESPACE
+              value: default
+            - name: TEMPORAL_TASK_QUEUE
+              value: marketing-analytics
+            - name: POSTGRES_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: marketing-postgres
+                  key: dsn
+            - name: KUBECOST_URL
+              value: http://kubecost-cost-analyzer.kubecost.svc.cluster.local:9090
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
