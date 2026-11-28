@@ -6,21 +6,24 @@
 | --- | --- |
 | Application lint | Passed |
 | TypeScript project check | Passed |
-| Application tests | 33 passed across six files: six PostgreSQL application integration tests, five PostgreSQL schema/CRUD/RLS adapter tests, four signed Keycloak/JWKS tests, eight analytics contract tests, seven CSV contract tests, and three workspace-cost contract tests |
+| Application tests | 56 passed across nine files: 14 PostgreSQL application integration tests, six advertising-provider contract tests, six SEO/growth-provider contract tests, three media-provider contract tests, five PostgreSQL schema/CRUD/RLS adapter tests, four signed Keycloak/JWKS tests, eight analytics contract tests, seven CSV contract tests, and three workspace-cost contract tests |
 | Python analytics/workflow tests | 10 passed |
 | Python source compilation | Passed |
 | Temporal workflow/schedule imports | Passed |
 | Production build | Passed; route-level browser code splitting and bundled `dist/boot.js` enabled |
-| PostgreSQL migrations | All five applied to a real PostgreSQL WASM engine |
-| PostgreSQL constraints/RLS | 16 checks passed, including runtime grants, 0–100 creative-score boundaries, tenant isolation, shared costs, approval separation, coarse geography, and allocator-only quarantine; 22 tables have RLS enabled |
-| PostgreSQL application integration | Passed through the node-postgres wire protocol with a non-superuser, non-`BYPASSRLS` runtime role; covers identity type conversion, atomic onboarding audit, tenant-bound tRPC, nested savepoints, scoped REST ingestion, token usage, published embeds, full demo bootstrap, and analytics |
+| PostgreSQL migrations | All seven applied to a real PostgreSQL WASM engine |
+| PostgreSQL constraints/RLS | 23 checks passed, including runtime grants, growth-workflow constraints, independent review, cross-tenant isolation, 0–100 creative-score boundaries, shared costs, coarse geography, and allocator-only quarantine; all 29 tables have RLS enabled and forced |
+| PostgreSQL application integration | 14 passed through the node-postgres wire protocol with a non-superuser, non-`BYPASSRLS` runtime role; covers identity conversion, onboarding audit, tenant-bound tRPC, nested savepoints, scoped ingestion, published embeds, full demo bootstrap, analytics, SEO/video/outbound governance, provider provenance, and single-claim approval execution |
+| Advertising provenance regression | A successful Google campaign lookup returning no budget resource records `failed` with `externalCallMade: true`, sends no mutation, preserves the local budget, and persists the same provenance in the audit log |
 | Isolated production runtime | Passed with only the copied `dist/` bundle and `package.json`, with no adjacent `node_modules`; health, readiness, application shell, tRPC ping, and full demo bootstrap returned success against PostgreSQL |
-| Browser acceptance | All 11 application/login routes rendered against the isolated PostgreSQL runtime; 7-day filtering, CSV download, and mobile navigation passed; no horizontal page overflow, console errors, page exceptions, or HTTP errors |
-| Go ledger | Offline module resolution, formatting, module-tidiness comparison, tests, and vet passed with the committed `go.sum` |
+| Desktop browser acceptance | All 14 application/login routes rendered against the isolated PostgreSQL runtime; filtering, CSV download, 16 workflow links, provider-read controls, and the new SEO/video/growth archives passed with zero console, page, or HTTP errors |
+| Mobile browser acceptance | Ten routes at 390×844 passed with navigation, zero horizontal overflow, and zero console/page errors |
+| SEO measurement reconciliation | The API and browser both report 51,027 impressions, 1,852 clicks, 50 warehouse conversions, $1,929.60 revenue, $180 cost, $1,749.60 net contribution, and 972.0% ROI for the selected seeded range; the zero-cost project returns `null` ROI |
+| Go ledger | Module resolution, formatting, module-tidiness comparison, tests, and vet passed with the committed `go.sum` |
 | Rust DataFusion query | Formatting, four tests, and strict Clippy passed on Rust 1.88 with the committed `Cargo.lock` |
 | Deployment YAML/JSON | Parsed successfully |
 | Deployment contracts | 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles checked |
-| Credential scan | No embedded PAT/private-key material found in the project scan |
+| Credential scan | 267 text/source files scanned in the final clean tree; zero high-confidence GitHub-token, private-key, or AWS-access-key findings after excluding only the scanner's own private-key signature |
 | Production dependency audit | Zero known vulnerabilities; development-only transitive advisories remain tracked by npm |
 
 The isolated runtime and browser checks exercise the real production bundle, HTTP routes, SQL migrations, node-postgres driver, and restricted role. PGlite provides the local PostgreSQL wire-protocol server; these checks do not replace acceptance on the target PostgreSQL server or cluster.
@@ -47,7 +50,7 @@ CI is configured to execute application, Python, Go, Rust, PostgreSQL, deploymen
 2. Observe the committed application, Python, Go, and Rust suites passing on clean-runner CI.
 3. Reconcile every vendor profile with a pinned official chart/operator version and run server-side validation.
 4. Implement any dedicated Graphed modules still marked catalog-only in `TRACEABILITY.md`.
-5. Build real credential adapters one provider at a time with contract tests, idempotency, cost capture, and explicit failure states.
+5. Rehearse every implemented Search Console, Firecrawl, Kimi, media, enrichment, outbound, Meta, and Google Ads adapter against real credentialed accounts; implement only the remaining catalog-only adapters with the same contract, idempotency, cost-capture, and failure-state discipline.
 6. Execute the complete deployment acceptance checklist in `DEPLOYMENT.md`.
 
 ## Safety invariants for future changes

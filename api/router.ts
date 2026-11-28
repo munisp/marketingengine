@@ -7,6 +7,9 @@ import { agentRouter } from "./agent-router";
 import { toolRouter } from "./tool-router";
 import { storageRouter } from "./storage-router";
 import { tokenRouter } from "./token-router";
+import { seoRouter } from "./seo-router";
+import { videoRouter } from "./video-router";
+import { growthRouter } from "./growth-router";
 import { createRouter, publicQuery } from "./middleware";
 
 export const appRouter = createRouter({
@@ -20,6 +23,9 @@ export const appRouter = createRouter({
   tool: toolRouter,
   storage: storageRouter,
   token: tokenRouter,
+  seo: seoRouter,
+  video: videoRouter,
+  growth: growthRouter,
 });
 
 export type AppRouter = typeof appRouter;

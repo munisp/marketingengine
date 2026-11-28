@@ -375,3 +375,150 @@ export type Creative = typeof creatives.$inferSelect;
 export type Approval = typeof approvals.$inferSelect;
 export type Dashboard = typeof dashboards.$inferSelect;
 export type ApiToken = typeof apiTokens.$inferSelect;
+
+
+export const seoMetricsDaily = pgTable("seo_metrics_daily", {
+  id: id(),
+  workspaceId: tenantId(),
+  connectionId: bigint("connection_id", { mode: "number" }),
+  date: date("date", { mode: "string" }).notNull(),
+  query: varchar("query", { length: 1000 }).notNull().default(""),
+  page: varchar("page", { length: 2000 }).notNull(),
+  country: varchar("country", { length: 20 }).notNull().default("ALL"),
+  device: varchar("device", { length: 20 }).notNull().default("ALL"),
+  impressions: bigint("impressions", { mode: "number" }).notNull().default(0),
+  clicks: bigint("clicks", { mode: "number" }).notNull().default(0),
+  position: decimal("position", { precision: 9, scale: 3 }).notNull().default("0"),
+  conversions: decimal("conversions", { precision: 12, scale: 2 }).notNull().default("0"),
+  revenue: money("revenue"),
+  source: varchar("source", { length: 30 }).notNull().default("search_console"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("seo_metric_tenant_dimensions").on(table.workspaceId, table.date, table.query, table.page, table.country, table.device, table.source),
+  index("seo_metric_workspace_date").on(table.workspaceId, table.date),
+  index("seo_metric_workspace_page").on(table.workspaceId, table.page),
+]);
+
+export const seoProjects = pgTable("seo_projects", {
+  id: id(),
+  workspaceId: tenantId(),
+  ownerId: userId("owner_id"),
+  createdBy: userId("created_by"),
+  reviewedBy: optionalUserId("reviewed_by"),
+  title: varchar("title", { length: 240 }).notNull(),
+  targetQuery: varchar("target_query", { length: 1000 }).notNull(),
+  targetPage: varchar("target_page", { length: 2000 }).notNull(),
+  audience: text("audience").notNull(),
+  searchIntent: varchar("search_intent", { length: 30 }).notNull().default("informational"),
+  status: varchar("status", { length: 20 }).notNull().default("draft"),
+  brief: jsonb("brief").$type<Record<string, unknown>>(),
+  draft: text("draft"),
+  inspection: jsonb("inspection").$type<Record<string, unknown>>(),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  index("seo_project_workspace_status").on(table.workspaceId, table.status),
+  index("seo_project_workspace_owner").on(table.workspaceId, table.ownerId),
+]);
+
+export const seoCostEvents = pgTable("seo_cost_events", {
+  id: id(),
+  workspaceId: tenantId(),
+  projectId: bigint("project_id", { mode: "number" }).notNull(),
+  externalEventId: varchar("external_event_id", { length: 255 }).notNull(),
+  date: date("date", { mode: "string" }).notNull(),
+  provider: varchar("provider", { length: 120 }).notNull(),
+  category: varchar("category", { length: 30 }).notNull().default("content"),
+  amount: money("amount"),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("seo_cost_workspace_event").on(table.workspaceId, table.externalEventId),
+  index("seo_cost_workspace_project_date").on(table.workspaceId, table.projectId, table.date),
+]);
+
+export const videoProjects = pgTable("video_projects", {
+  id: id(),
+  workspaceId: tenantId(),
+  ownerId: userId("owner_id"),
+  createdBy: userId("created_by"),
+  reviewedBy: optionalUserId("reviewed_by"),
+  title: varchar("title", { length: 240 }).notNull(),
+  sourceContent: text("source_content").notNull(),
+  aspectRatio: varchar("aspect_ratio", { length: 10 }).notNull().default("9:16"),
+  status: varchar("status", { length: 20 }).notNull().default("draft"),
+  rightsStatus: varchar("rights_status", { length: 20 }).notNull().default("unknown"),
+  storyboard: jsonb("storyboard").$type<Record<string, unknown>>(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [index("video_project_workspace").on(table.workspaceId, table.updatedAt)]);
+
+export const videoProductionRuns = pgTable("video_production_runs", {
+  id: id(),
+  workspaceId: tenantId(),
+  projectId: bigint("project_id", { mode: "number" }).notNull(),
+  requestedBy: userId("requested_by"),
+  stage: varchar("stage", { length: 30 }).notNull(),
+  provider: varchar("provider", { length: 80 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull(),
+  input: jsonb("input").$type<Record<string, unknown>>().notNull(),
+  output: jsonb("output").$type<Record<string, unknown>>(),
+  externalRunId: varchar("external_run_id", { length: 255 }),
+  externalCallMade: boolean("external_call_made").notNull().default(false),
+  storageKey: varchar("storage_key", { length: 512 }),
+  error: text("error"),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
+  createdAt: createdAt(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("video_run_idempotency").on(table.workspaceId, table.idempotencyKey),
+  index("video_run_workspace_project").on(table.workspaceId, table.projectId, table.createdAt),
+]);
+
+export const prospects = pgTable("prospects", {
+  id: id(),
+  workspaceId: tenantId(),
+  ownerId: userId("owner_id"),
+  fullName: varchar("full_name", { length: 240 }).notNull(),
+  headline: text("headline"),
+  profileUrl: varchar("profile_url", { length: 1000 }).notNull(),
+  company: varchar("company", { length: 240 }),
+  businessEmail: varchar("business_email", { length: 320 }),
+  engagementType: varchar("engagement_type", { length: 30 }).notNull(),
+  sourceUrl: varchar("source_url", { length: 1000 }).notNull(),
+  permissionBasis: varchar("permission_basis", { length: 40 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("researched"),
+  provider: varchar("provider", { length: 80 }),
+  enrichment: jsonb("enrichment").$type<Record<string, unknown>>(),
+  enrichedAt: timestamp("enriched_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("prospect_workspace_profile").on(table.workspaceId, table.profileUrl),
+  index("prospect_workspace_owner").on(table.workspaceId, table.ownerId, table.status),
+]);
+
+export const outboundMessages = pgTable("outbound_messages", {
+  id: id(),
+  workspaceId: tenantId(),
+  prospectId: bigint("prospect_id", { mode: "number" }).notNull(),
+  requestedBy: userId("requested_by"),
+  reviewedBy: optionalUserId("reviewed_by"),
+  subject: varchar("subject", { length: 300 }).notNull(),
+  body: text("body").notNull(),
+  status: varchar("status", { length: 20 }).notNull().default("draft"),
+  provider: varchar("provider", { length: 80 }).notNull().default("resend"),
+  externalMessageId: varchar("external_message_id", { length: 255 }),
+  externalCallMade: boolean("external_call_made").notNull().default(false),
+  error: text("error"),
+  createdAt: createdAt(),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
+}, (table) => [index("outbound_workspace_status").on(table.workspaceId, table.status)]);
+
+export type SeoMetricDaily = typeof seoMetricsDaily.$inferSelect;
+export type SeoProject = typeof seoProjects.$inferSelect;
+export type VideoProject = typeof videoProjects.$inferSelect;
+export type Prospect = typeof prospects.$inferSelect;
+export type OutboundMessage = typeof outboundMessages.$inferSelect;

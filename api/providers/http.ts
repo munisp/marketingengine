@@ -1,0 +1,87 @@
+export class ProviderConfigurationError extends Error {
+  readonly provider: string;
+  readonly missing: string[];
+
+  constructor(provider: string, missing: string[]) {
+    super(`${provider} is not configured. Required server-side settings: ${missing.join(", ")}. No external request was made.`);
+    this.name = "ProviderConfigurationError";
+    this.provider = provider;
+    this.missing = missing;
+  }
+}
+
+export class ProviderRequestError extends Error {
+  readonly provider: string;
+  readonly status: number | null;
+
+  constructor(provider: string, status: number | null, message: string) {
+    super(message);
+    this.name = "ProviderRequestError";
+    this.provider = provider;
+    this.status = status;
+  }
+}
+
+export function providerEnv(provider: string, names: string[]): Record<string, string> {
+  const values: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const name of names) {
+    const value = process.env[name]?.trim();
+    if (value) values[name] = value;
+    else missing.push(name);
+  }
+  if (missing.length) throw new ProviderConfigurationError(provider, missing);
+  return values;
+}
+
+type ProviderRequest = {
+  provider: string;
+  url: string;
+  method?: "GET" | "POST" | "PATCH";
+  headers?: Record<string, string>;
+  body?: unknown;
+  timeoutMs?: number;
+  maxBytes?: number;
+};
+
+/** One deliberate request only. Billed and side-effecting calls are never retried here. */
+export async function requestProviderJson<T>(request: ProviderRequest): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(request.url, {
+      method: request.method ?? "GET",
+      headers: {
+        accept: "application/json",
+        ...(request.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...request.headers,
+      },
+      body: request.body === undefined ? undefined : JSON.stringify(request.body),
+      signal: AbortSignal.timeout(request.timeoutMs ?? 30_000),
+      redirect: "error",
+    });
+  } catch {
+    throw new ProviderRequestError(request.provider, null, `${request.provider} could not be reached or timed out. The request was not automatically repeated.`);
+  }
+  const text = await response.text();
+  if (text.length > (request.maxBytes ?? 20_000_000)) {
+    throw new ProviderRequestError(request.provider, response.status, `${request.provider} returned an oversized response. No data was persisted.`);
+  }
+  if (!response.ok) {
+    throw new ProviderRequestError(request.provider, response.status, `${request.provider} rejected the request with HTTP ${response.status}. Check provider permissions and configuration before retrying deliberately.`);
+  }
+  if (!text) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ProviderRequestError(request.provider, response.status, `${request.provider} returned an invalid JSON response.`);
+  }
+}
+
+export function externalId(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  for (const key of ["id", "request_id", "taskId", "task_id", "requestId"]) {
+    if (typeof record[key] === "string" || typeof record[key] === "number") return String(record[key]);
+  }
+  return null;
+}

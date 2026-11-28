@@ -11,9 +11,16 @@ import {
   geoMetrics,
   ledgerTransfers,
   performanceDaily,
+  prospects,
+  outboundMessages,
   revenueEvents,
   scheduledJobs,
+  seoCostEvents,
+  seoMetricsDaily,
+  seoProjects,
   swipeItems,
+  videoProjects,
+  videoProductionRuns,
 } from "@db/pg-schema";
 import type { User, Workspace } from "@db/pg-schema";
 import { addUtcDays, toDateString } from "@contracts/analytics";
@@ -82,8 +89,10 @@ async function seedWorkspace(workspaceId: number, people: User[]) {
     { workspaceId, provider: "meta", accountName: "Meta Ads — credentials required", status: "action_required", access: "write" },
     { workspaceId, provider: "ga4", accountName: "GA4 — credentials required", status: "action_required", access: "read" },
     { workspaceId, provider: "stripe", accountName: "Stripe — credentials required", status: "action_required", access: "read" },
+    { workspaceId, provider: "search_console", accountName: "Sample Search Console property — credentials required", externalAccountId: "https://example.com/", status: "action_required", access: "read" },
   ]).returning();
   const csvConnectionId = connectionRows[0]?.id ?? null;
+  const searchConsoleConnectionId = connectionRows[5]?.id ?? null;
   const campaignInput = [
     { name: "Prospecting · Broad", channel: "meta" as const, ownerId: owner.id, dailyBudget: "420", base: 420, roas: 2.35, aov: 160, ctr: 0.011, cvr: 0.032, status: "active" as const },
     { name: "Search · High intent", channel: "google" as const, ownerId: growth.id, dailyBudget: "310", base: 310, roas: 3.65, aov: 125, ctr: 0.046, cvr: 0.061, status: "active" as const },
@@ -234,6 +243,131 @@ async function seedWorkspace(workspaceId: number, people: User[]) {
     { workspaceId, campaignId: campaignIds[0], requestedBy: owner.id, title: "Shift prospecting budget toward warehouse contribution", actionType: "budget_change", rationale: "Sample proposal for testing the approval flow. Review against the latest complete warehouse period before executing.", payload: { dailyBudget: 475 }, riskLevel: "medium", status: "pending", currentValue: "$420/day", proposedValue: "$475/day", spendImpact: "55", validateOnly: true },
     { workspaceId, campaignId: campaignIds[5], requestedBy: growth.id, title: "Keep the low-return LinkedIn campaign paused", actionType: "campaign_pause", rationale: "Sample governance item. The campaign is already paused, so this proposal is for review only.", payload: { status: "paused" }, riskLevel: "low", status: "pending", currentValue: "Paused", proposedValue: "Paused", spendImpact: "0", validateOnly: true },
   ]);
+
+  const seoMetricRows: (typeof seoMetricsDaily.$inferInsert)[] = [];
+  const seoTopics = [
+    { query: "marketing roi by campaign", page: "https://example.com/marketing-roi", impressions: 920, clicks: 31, position: 8.4 },
+    { query: "warehouse marketing analytics", page: "https://example.com/warehouse-analytics", impressions: 680, clicks: 18, position: 12.7 },
+    { query: "seo content roi measurement", page: "https://example.com/seo-roi", impressions: 410, clicks: 24, position: 5.9 },
+  ];
+  for (let day = 29; day >= 0; day -= 1) {
+    const date = addUtcDays(end, -day);
+    seoTopics.forEach((topic, index) => {
+      const wave = 0.88 + 0.16 * Math.sin((day + index * 4) / 5);
+      const impressions = Math.round(topic.impressions * wave);
+      const clicks = Math.max(1, Math.round(topic.clicks * wave));
+      seoMetricRows.push({
+        workspaceId,
+        connectionId: searchConsoleConnectionId,
+        date,
+        query: topic.query,
+        page: topic.page,
+        country: "ALL",
+        device: "ALL",
+        impressions,
+        clicks,
+        position: (topic.position + 0.5 * Math.cos(day / 4 + index)).toFixed(3),
+        conversions: index === 2 ? Math.max(0, Math.round(clicks * 0.08)).toFixed(2) : "0",
+        revenue: index === 2 ? (clicks * 3.2).toFixed(2) : "0",
+        source: "demo",
+      });
+    });
+  }
+  await db.insert(seoMetricsDaily).values(seoMetricRows);
+  const [seoProject] = await db.insert(seoProjects).values([
+    {
+      workspaceId,
+      ownerId: growth.id,
+      createdBy: growth.id,
+      reviewedBy: owner.id,
+      title: "Synthetic sample · Measure SEO content ROI without guessing",
+      targetQuery: "seo content roi measurement",
+      targetPage: "https://example.com/seo-roi",
+      audience: "Marketing operators who need to connect search content to warehouse revenue and production cost.",
+      searchIntent: "informational",
+      status: "published",
+      brief: { seeded: true, notice: "Synthetic demonstration brief; no Kimi or Firecrawl call was made.", sections: ["Search Console facts", "Warehouse outcomes", "Content cost and return"] },
+      draft: "Synthetic demonstration draft. Use Search Console for impressions, clicks and impression-weighted position; use warehouse outcomes for conversions and revenue. Content ROI is (revenue − cost) / cost, with a null result when cost is zero.",
+      publishedAt: new Date(),
+    },
+    {
+      workspaceId,
+      ownerId: growth.id,
+      createdBy: growth.id,
+      title: "Synthetic sample · Warehouse-backed marketing analytics",
+      targetQuery: "warehouse marketing analytics",
+      targetPage: "https://example.com/warehouse-analytics",
+      audience: "Growth teams comparing platform reports with finance-ready outcomes.",
+      searchIntent: "commercial",
+      status: "draft",
+      brief: { seeded: true, notice: "Synthetic demonstration project; no external research or AI generation has run." },
+      draft: "A human-editable sample draft. Generate a fresh Kimi brief in an authenticated workspace to create real provider-backed output.",
+    },
+  ]).returning();
+  if (seoProject) {
+    await db.insert(seoCostEvents).values({
+      workspaceId,
+      projectId: seoProject.id,
+      externalEventId: `sample-seo-cost-${workspaceId}`,
+      date: addUtcDays(end, -1),
+      provider: "Synthetic editorial allocation",
+      category: "content",
+      amount: "180",
+    });
+  }
+
+  const [videoProject] = await db.insert(videoProjects).values([
+    {
+      workspaceId,
+      ownerId: creative.id,
+      createdBy: creative.id,
+      reviewedBy: owner.id,
+      title: "Synthetic sample · From reporting rescue post to video",
+      sourceContent: "Your Monday report should not take Monday. Bring spend, warehouse revenue, owner contribution and content cost into one review.",
+      aspectRatio: "9:16",
+      status: "approved",
+      rightsStatus: "cleared",
+      storyboard: { seeded: true, notice: "Synthetic storyboard; no media provider was called.", scenes: [{ narration: "Your Monday report should not take Monday.", visual: "Original animated calendar and reporting ledger", onScreenText: "One review. Real return." }], rightsNotes: "Original sample copy and abstract visuals only." },
+    },
+    {
+      workspaceId,
+      ownerId: creative.id,
+      createdBy: creative.id,
+      title: "Synthetic sample · UGC transcription checklist",
+      sourceContent: "A draft source concept for checking narration, captions, creator rights and source-asset provenance before production.",
+      aspectRatio: "9:16",
+      status: "draft",
+      rightsStatus: "unknown",
+      storyboard: { seeded: true, scenes: [] },
+    },
+  ]).returning();
+  if (videoProject) {
+    await db.insert(videoProductionRuns).values({
+      workspaceId,
+      projectId: videoProject.id,
+      requestedBy: creative.id,
+      stage: "image",
+      provider: "kie",
+      status: "blocked",
+      input: { seeded: true, prompt: "Original abstract reporting ledger" },
+      output: { message: "Synthetic blocked-run example. Configure credentials and start a deliberate run; no provider request was made." },
+      externalCallMade: false,
+      error: "Sample only — provider not configured.",
+      idempotencyKey: `sample-video-run-${workspaceId}`,
+    });
+  }
+
+  const prospectRows = await db.insert(prospects).values([
+    { workspaceId, ownerId: growth.id, fullName: "Sample Alex Morgan", headline: "Synthetic operations lead record", profileUrl: "https://example.com/profiles/alex-morgan", company: "Example Retail Co", businessEmail: "alex@example.com", engagementType: "comment", sourceUrl: "https://example.com/engagements/sample-1", permissionBasis: "legitimate_interest", status: "researched", enrichment: { seeded: true, notice: "Synthetic business record; Apollo was not called." } },
+    { workspaceId, ownerId: growth.id, fullName: "Sample Priya Shah", headline: "Synthetic ecommerce lead record", profileUrl: "https://example.com/profiles/priya-shah", company: "Example Commerce Ltd", businessEmail: "priya@example.com", engagementType: "manual", sourceUrl: "https://example.com/engagements/sample-2", permissionBasis: "consent", status: "enriched", provider: "manual_sample", enrichment: { seeded: true, companySize: "20–50", notice: "Synthetic demonstration data, not provider enrichment." }, enrichedAt: new Date() },
+    { workspaceId, ownerId: growth.id, fullName: "Sample Unsubscribed Contact", headline: "Synthetic suppression example", profileUrl: "https://example.com/profiles/unsubscribed", company: "Example Opt Out", businessEmail: "unsubscribed@example.com", engagementType: "manual", sourceUrl: "https://example.com/engagements/sample-3", permissionBasis: "first_party_business", status: "unsubscribed" },
+  ]).returning();
+  if (prospectRows[0] && prospectRows[1]) {
+    await db.insert(outboundMessages).values([
+      { workspaceId, prospectId: prospectRows[0].id, requestedBy: growth.id, subject: "Synthetic sample · Reporting workflow question", body: "This is a seeded draft and has not been sent. Would a warehouse-backed reporting review be useful?\n\nTo opt out, reply unsubscribe.", status: "pending", externalCallMade: false },
+      { workspaceId, prospectId: prospectRows[1].id, requestedBy: owner.id, subject: "Synthetic sample · Demo follow-up draft", body: "This seeded draft records no external send. It is editable until submitted for independent review.\n\nTo opt out, reply unsubscribe.", status: "draft", externalCallMade: false },
+    ]);
+  }
 
   await db.insert(dashboards).values({
     workspaceId,

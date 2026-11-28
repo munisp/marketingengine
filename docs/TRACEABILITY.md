@@ -8,21 +8,23 @@ Direct video-file/transcript access was unavailable during research, so metadata
 
 Status meanings:
 
-- **Implemented:** a working local product path and persistence contract exist.
-- **Runtime-dependent:** the local workflow exists but needs live AI/storage credentials for an end-to-end run.
-- **Adapter-bound:** the workflow/tool contract exists; the external provider deliberately returns `blocked` until a real adapter and credentials are configured.
+- **Implemented:** a working local product path and persistence contract exist without requiring an external provider.
+- **Runtime-dependent:** the dedicated module, source adapter, persistence, and mocked contract tests exist; a live run still needs real credentials and deployed infrastructure.
+- **Adapter-bound:** the workflow/tool contract exists, but the external provider has no implemented source adapter and deliberately returns `blocked`.
 - **Catalog only:** the workflow is represented, but there is no complete dedicated end-to-end product module.
+
+A runtime-dependent status is not a claim of live provider acceptance. Mocked HTTP contracts verify request shape, response handling, governance, and provenance without representing an external account as connected.
 
 ## Video ideas and architecture diagrams
 
 | Observed idea | Implementation | Status |
 | --- | --- | --- |
 | Warehouse-first analytics | Structured tenant-scoped analytics, normalized facts, saved warehouse queries | Implemented |
-| Read warehouse, write ad APIs | Separate analytical reads and validate-only/approval-gated mutation proposals | Implemented locally |
-| Search-term analysis | Google Ads search-term tool contract and campaign governance | Adapter-bound |
+| Read warehouse, write ad APIs | Separate analytical reads and second-person, spend-capped Meta/Google Ads mutations with explicit write enablement | Runtime-dependent |
+| Search-term analysis | Google Ads `search_term_view` read adapter, tenant-selected connection/campaign, and tool-run provenance | Runtime-dependent |
 | Shared ad/swipe library | Tenant creative references, tags, rights notes, review metadata | Implemented |
 | Five static-ad workflow | Kimi structured prompt requiring exactly five differentiated concepts and evidence boundaries | Runtime-dependent |
-| UGC scripts, voice, avatar, transcription, editing | Dedicated creative formats plus Kie/ElevenLabs/FAL/Tesseract tool contracts and run ledger | Adapter-bound |
+| UGC scripts, voice, avatar, transcription, editing | `/video` storyboard, independent rights review, Kie/ElevenLabs/fal/Tesseract runs, task refresh, and object-key outputs | Runtime-dependent |
 | Human creator coordination | Brief, delivery, rights, review, creator-cost records | Implemented locally |
 | Creative-director review persistence | Structured Kimi review workflow and creative review records | Runtime-dependent |
 | Full-cost ROI | Spend, revenue, LTV, AI/media/creator/payment/infrastructure costs | Implemented |
@@ -33,21 +35,33 @@ Status meanings:
 | Graphed capability/workflow | Product mapping | Status |
 | --- | --- | --- |
 | Analytics dashboard | Multi-chart dashboards, schema discovery, inclusive periods, comparisons, published embeds | Implemented |
-| Google Ads guardrails | Search-term contract, read-only brand campaigns, spend caps, validate-only mutations, second-person review | Local controls implemented; live API adapter-bound |
-| Static ads | Brand evidence, five concepts, static format, review, cropping/assets through provider/storage boundaries | Kimi text runtime-dependent; media adapter-bound |
+| Google Ads guardrails | Real search-term reads, read-only brand campaigns, spend caps, validate-only proposals, second-person review, explicit writer enablement | Runtime-dependent |
+| Meta insights and budget/status actions | Daily insights adapter and approval-gated budget/pause/resume mutations | Runtime-dependent |
+| Static ads | Brand evidence, five concepts, static format, review, cropping/assets through provider/storage boundaries | Kimi text and Kie media runtime-dependent |
 | Feedback | Performance facts, creative notes, review scores, owner/campaign rollups | Implemented locally |
 | Swipe/ad research | Swipe warehouse and `search.ad_library` | Local references implemented; current-ad retrieval adapter-bound |
-| UGC studio / UGC video | Scripts, formats, voice/avatar/transcription stages, rights and review | Adapter-bound |
-| AI video editor | Explicit source/run/provider workflow and tool-run ledger | Adapter-bound |
-| Tesseract motion | Silence removal, speaker tracking, retake/motion-edit tool contract | Adapter-bound |
-| Post to video | Approved-content-to-storyboard workflow definition | Catalog only |
-| SEO and AI SEO | Search Console connector, query/page research, human-review workflow | Connector adapter-bound; dedicated SEO studio not complete |
-| Enrichment tables | Permissioned provider-routed enrichment contracts and visible costs | Adapter-bound |
-| LinkedIn engagers / post engagers | Permitted engager research workflow definitions | Catalog/adapter-bound; no complete dedicated module |
-| Outbound | Approved email tool contract; no uncontrolled send | Adapter-bound |
+| UGC studio / UGC video | Scripts, formats, independent rights approval, voice/avatar/transcription stages, task/output ledger | Runtime-dependent |
+| AI video editor | Explicit source asset, configured motion-edit task, status refresh, and object-key output workflow | Runtime-dependent |
+| Tesseract motion | Configured motion-edit service boundary for cleanup, retake and speaker-tracking instructions | Runtime-dependent |
+| Post to video | `/video`: approved source, Kimi storyboard, human editing, rights review, production runs, completion checks | Runtime-dependent |
+| SEO and AI SEO | `/seo`: Search Console sync, URL Inspection, Firecrawl research, Kimi briefs/drafts, editing, independent publication | Runtime-dependent |
+| SEO conversions, cost, revenue and ROI | Warehouse outcome import, idempotent content-cost events, project and portfolio unit economics | Implemented locally |
+| Enrichment tables | `/growth`: permissioned manual/CSV records and restricted Apollo business enrichment | Runtime-dependent |
+| LinkedIn engagers / post engagers | Permission-basis/source metadata, filterable archive, no uncontrolled scraping, suppression enforcement | Implemented locally; Apollo runtime-dependent |
+| Outbound | `/growth`: draft, pending review, second-person approval, opt-out footer, idempotent Resend send, honest status | Runtime-dependent |
+| Workflow directory | Every automation card links to a real product module rather than acting as a static success claim | Implemented |
+
+## Measurement boundaries
+
+- Search Console supplies impressions, clicks, and position. Position is aggregated as an impression-weighted average.
+- Warehouse outcome rows supply conversions and revenue; Search Console is not treated as a conversion system.
+- Content ROI is `(revenue − cost) / cost`; zero-cost ROI is `null`, not infinity or zero.
+- The SEO opportunity score is a transparent prioritization heuristic, not a traffic or revenue forecast.
+- Meta and Google reads return provider data to the tool ledger without silently overwriting local warehouse facts.
+- Provider writes update the local campaign registry only after provider acceptance.
 
 ## Parity conclusion
 
-The repository implements the core warehouse, governance, multi-tenancy, creative-review, dashboard, and full-cost ROI foundations. It does **not** claim full live Graphed parity. Dedicated post-to-video, SEO, and engager modules remain incomplete, and every credential-bound media/ad/enrichment/outbound integration requires real implementation and acceptance tests before parity can be claimed.
+The repository now has dedicated SEO/AI SEO, post-to-video/media, engager/enrichment, and approval-gated outbound modules, plus source adapters for Search Console, Firecrawl, Apollo, Resend, Kie, ElevenLabs, fal, Tesseract motion editing, Meta Ads, and Google Ads. Their mocked contracts and tenant/governance tests are part of the application suite.
 
-A catalog entry is not represented as a successful provider integration. This distinction is intentional and part of the product contract.
+Full live Graphed parity is still **not claimed**. Live accounts and production object storage have not been accepted in this environment; some catalog providers and current-ad retrieval remain adapter-bound; external API versions and permissions must be validated against each operator's account. A source adapter, catalog entry, queued task, or synthetic demo record is never represented as successful external execution.

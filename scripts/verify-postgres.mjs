@@ -23,12 +23,13 @@ try {
 
   await db.query(`INSERT INTO users (id, union_id, email) VALUES
     (1, 'tenant-one-owner', 'one@example.com'),
-    (2, 'tenant-two-owner', 'two@example.com')`);
+    (2, 'tenant-two-owner', 'two@example.com'),
+    (3, 'tenant-one-reviewer', 'reviewer@example.com')`);
   await db.query(`INSERT INTO workspaces (id, name, slug) VALUES
     (101, 'Tenant One', 'tenant-one'),
     (202, 'Tenant Two', 'tenant-two')`);
   await db.query(`INSERT INTO memberships (workspace_id, user_id, role) VALUES
-    (101, 1, 'owner'), (202, 2, 'owner')`);
+    (101, 1, 'owner'), (101, 3, 'admin'), (202, 2, 'owner')`);
   await db.query(`INSERT INTO campaigns
     (id, workspace_id, owner_id, name, channel) VALUES
     (1001, 101, 1, 'Tenant One Campaign', 'google'),
@@ -91,11 +92,54 @@ try {
   assert.equal(quarantined.rows.length, 1);
   results.push("allocator-only unallocated cost quarantine");
 
+  await db.query(`INSERT INTO seo_metrics_daily
+    (workspace_id, date, query, page, impressions, clicks, position, conversions, revenue, source)
+    VALUES (101, '2026-11-01', 'warehouse roi', 'https://example.com/roi', 100, 4, 8.25, 1, 120, 'search_console')`);
+  const seoProject = await db.query(`INSERT INTO seo_projects
+    (workspace_id, owner_id, created_by, reviewed_by, title, target_query, target_page, audience, status)
+    VALUES (101, 1, 1, 3, 'SEO governance', 'warehouse roi', 'https://example.com/roi', 'Operators', 'published') RETURNING id`);
+  await db.query(`INSERT INTO seo_cost_events
+    (workspace_id, project_id, external_event_id, date, provider, amount)
+    VALUES (101, ${seoProject.rows[0].id}, 'seo-cost-one', '2026-11-01', 'Editorial', 30)`);
+  const videoProject = await db.query(`INSERT INTO video_projects
+    (workspace_id, owner_id, created_by, reviewed_by, title, source_content, status, rights_status)
+    VALUES (101, 1, 1, 3, 'Video governance', 'Approved source', 'approved', 'cleared') RETURNING id`);
+  await db.query(`INSERT INTO video_production_runs
+    (workspace_id, project_id, requested_by, stage, provider, status, input, idempotency_key)
+    VALUES (101, ${videoProject.rows[0].id}, 1, 'image', 'kie', 'blocked', '{}', 'video-run-one')`);
+  const prospect = await db.query(`INSERT INTO prospects
+    (workspace_id, owner_id, full_name, profile_url, engagement_type, source_url, permission_basis)
+    VALUES (101, 1, 'Permissioned Business Contact', 'https://example.com/contact', 'manual', 'https://example.com/source', 'first_party_business') RETURNING id`);
+  await db.query(`INSERT INTO outbound_messages
+    (workspace_id, prospect_id, requested_by, reviewed_by, subject, body, status)
+    VALUES (101, ${prospect.rows[0].id}, 1, 3, 'Approved sample', 'Opt out by replying unsubscribe.', 'approved')`);
+  results.push("seven SEO, video, engager and outbound tenant tables");
+
+  await expectRejection("SEO publication requires independent review", () => db.query(`INSERT INTO seo_projects
+    (workspace_id, owner_id, created_by, reviewed_by, title, target_query, target_page, audience, status)
+    VALUES (101, 1, 1, 1, 'Invalid SEO review', 'query', 'https://example.com/invalid', 'Operators', 'published')`));
+  await expectRejection("video production requires cleared rights", () => db.query(`INSERT INTO video_projects
+    (workspace_id, owner_id, created_by, reviewed_by, title, source_content, status, rights_status)
+    VALUES (101, 1, 1, 3, 'Invalid video rights', 'Source', 'approved', 'unknown')`));
+  await expectRejection("outbound approval requires independent review", () => db.query(`INSERT INTO outbound_messages
+    (workspace_id, prospect_id, requested_by, reviewed_by, subject, body, status)
+    VALUES (101, ${prospect.rows[0].id}, 1, 1, 'Invalid self approval', 'Body', 'approved')`));
+
+  await db.query("SELECT set_config('app.workspace_id', '202', false)");
+  for (const table of ["seo_metrics_daily", "seo_projects", "seo_cost_events", "video_projects", "video_production_runs", "prospects", "outbound_messages"]) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must be tenant isolated`);
+  }
+  results.push("all seven growth tables reject cross-tenant reads");
+
   const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
     WHERE schemaname = 'public' ORDER BY tablename`);
-  assert.equal(tables.rows.length, 22);
+  assert.equal(tables.rows.length, 29);
   assert.ok(tables.rows.every((table) => table.rowsecurity));
-  results.push("22 tables with RLS enabled");
+  const forced = await db.query(`SELECT relname FROM pg_class
+    WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relforcerowsecurity`);
+  assert.deepEqual(forced.rows, []);
+  results.push("29 tables with RLS enabled and forced");
 
   console.log(`PostgreSQL verification passed (${results.length} checks)`);
   for (const result of results) console.log(`  ✓ ${result}`);

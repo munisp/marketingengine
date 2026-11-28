@@ -49,6 +49,10 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          envFrom:
+            - secretRef:
+                name: marketing-provider-credentials
+                optional: true
           env:
             - name: DATABASE_URL
               valueFrom:

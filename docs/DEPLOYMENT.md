@@ -33,6 +33,7 @@ Create secrets through the cluster secret manager, using the names referenced by
 - `marketing-control-plane`: application PostgreSQL `database-url` using the restricted runtime role.
 - `marketing-postgres`: allocator `dsn`.
 - `marketing-kimi`: optional `api-key` and `base-url`.
+- `marketing-provider-credentials`: optional server-only Search Console, Firecrawl, Apollo, Resend, media, Meta, and Google Ads settings. The web deployment imports this secret with `optional: true`; use `.env.example` as the key checklist and enable only providers whose accounts and API versions have been accepted.
 - `kafka-client`: SASL `username` and `password`.
 - `redis-client`: `password`; `redis-tls`: Redis TLS material.
 - `mojaloop-adapter`: optional scheme-adapter `url` and `source-fsp`.
@@ -44,7 +45,7 @@ Also set APISIX environment secrets `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OID
 
 ## PostgreSQL
 
-Apply all five migrations in order with a migration role, then grant the separately created runtime role its required table, sequence, and function access:
+Apply all migrations in order with a migration role, then grant the separately created runtime role its required table, sequence, and function access:
 
 ```bash
 for file in deploy/postgres/migrations/*.sql; do
@@ -56,9 +57,22 @@ npm run test:postgres
 
 Create separate migration, `marketing_runtime`, and allocator roles through the environment's role/secret manager before applying the grant script. `marketing_runtime` must be a login role for the application but must not be a superuser, table owner, or `BYPASSRLS` role. The grant script intentionally does not create the role or assign a password.
 
-The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 22-table Drizzle mapping is in `db/pg-schema.ts`.
+The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 29-table Drizzle mapping is in `db/pg-schema.ts`.
 
 Configure the application's `DATABASE_URL` with the restricted PostgreSQL runtime role. Other URL schemes are rejected before a pool is created. The application integration suite covers real tRPC/REST calls, onboarding, nested savepoints, scoped token ingestion, published embeds, and complete demo seeding through the PostgreSQL wire protocol. Repeat migration, grants, CRUD, upsert, shared-cost, tenant-isolation, and quarantine checks with the real target role hierarchy; local PGlite verification does not replace that environment test.
+
+## Provider credentials and write enablement
+
+Register each workspace connection in **Data & sources** with its exact external account/property ID. Connection metadata does not contain an access token and does not prove connectivity. Supply credentials through `marketing-provider-credentials` or the host secret manager, then run the provider's deliberate read or governed workflow.
+
+- Search Console requires `SEARCH_CONSOLE_ACCESS_TOKEN`; the connection's external account is the exact verified site property or `sc-domain` identifier.
+- Firecrawl, Apollo, and Resend use their server-side API settings. Apollo personal-contact revelation is disabled in source. Resend also requires a verified `RESEND_FROM_EMAIL`.
+- Media providers require the explicit endpoint and credential settings listed in `.env.example`. Kie/fal/Tesseract acceptance creates a queued task, not a completed asset; status refresh must retrieve the real result. ElevenLabs and downloaded generated assets are persisted through object storage.
+- Meta requires `META_ACCESS_TOKEN` and an operator-selected `META_API_VERSION`. Google Ads requires an OAuth access token, developer token, and explicit `GOOGLE_ADS_API_VERSION`; a manager/login customer ID is optional.
+- Provider mutations additionally require connection `access=write` and `META_WRITE_ENABLED=true` or `GOOGLE_ADS_WRITE_ENABLED=true`. Keep these flags absent or false until second-person review, spend caps, account permissions, and a validate-only rehearsal have been accepted.
+- Access tokens and API versions expire or change. Refresh credentials deliberately and verify the selected version against the provider's current official documentation. The application does not auto-refresh OAuth tokens or retry a failed mutation.
+
+For live acceptance, confirm read totals against the provider, inspect the tool-run `externalCallMade`/request ID, rehearse validate-only behavior, execute a low-risk test mutation with a second reviewer, and reconcile the provider and local campaign registry. Do not treat mocked contract tests as live account acceptance.
 
 ## Gateway and identity
 
@@ -119,7 +133,7 @@ Deploy OpenSearch, Wazuh, and OpenCTI in the security namespace. Configure authe
 - Real Keycloak/APISIX/open-appsec SSO, bearer, claim, and spoofing tests pass.
 - Real object-storage upload/read/delete passes and only keys persist.
 - Live Kimi structured output and quota degradation pass without a hardcoded model ID.
-- Every enabled provider has contract tests; all others remain `blocked`.
+- Every implemented provider passes mocked contract tests and a real low-risk account rehearsal; providers without an implemented adapter remain `blocked`.
 - PostgreSQL target-role RLS tests pass.
 - Lakehouse replay reconciles facts, shared costs, previous periods, and coarse geography.
 - Mojaloop PKI, quotes, transfer callbacks, retries, and TigerBeetle reconciliation pass in a Mojaloop test environment.

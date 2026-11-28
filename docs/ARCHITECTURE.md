@@ -19,6 +19,15 @@ This avoids three common failure modes: treating ad-platform-reported revenue as
 - APISIX terminates external traffic, verifies OIDC, rate-limits requests, and replaces tenant headers from verified claims. open-appsec protects the gateway.
 - Dapr supplies scoped Kafka pub/sub and Redis state components. Direct service clients remain where deterministic ledger and event semantics require them.
 
+### Growth and provider workflows
+
+- `/seo` separates finalized Search Console facts from warehouse conversions/revenue. Firecrawl research, URL Inspection, Kimi briefs/drafts, human editing, independent publication, content costs, and ROI share one tenant-scoped project ledger.
+- `/video` turns approved source content into a Kimi storyboard, then requires human editing, independent approval, and rights clearance before billable Kie, ElevenLabs, fal, or configured Tesseract motion-edit runs. Asynchronous provider IDs are refreshed deliberately; generated media is persisted by object key.
+- `/growth` admits only manual/imported business records with source and permission metadata. Apollo personal-email and phone revelation are disabled. Resend sending requires second-person approval, an opt-out footer, and a stable idempotency key; unsubscribed records are suppressed.
+- Meta insights and Google Ads search-term tools make one configured read and persist `externalCallMade` plus provider request provenance. Media, enrichment, outbound, and write tools route to their dedicated modules instead of bypassing governance.
+- Approval execution claims a proposal once, rechecks brand/spend-cap rules, requires matching connection write access and provider-specific write enablement, and updates the local campaign only after provider acceptance. Validate-only proposals never call a provider.
+- Provider helpers use bounded responses, timeouts, no redirects, credential-safe errors, and no automatic retry of billed or side-effecting calls. Missing configuration is `blocked`; a rejected attempted request is `failed`; neither is reported as success.
+
 ### Event plane
 
 Kafka is the only primary event backbone. The versioned contract is `marketing.facts.v1`; its JSON Schema rejects unknown fields and applies fact-specific requirements.
@@ -102,8 +111,9 @@ TypeScript is used for the product shell and hosted application adapter. This do
 - Delta merges include tenant and date keys.
 - TigerBeetle transfer IDs are deterministic.
 - Temporal activities separate external reads from idempotent persistence.
-- No automatic retry is applied to billed or side-effecting AI calls.
-- Stored files persist object keys, while short-lived download URLs are generated only on demand.
+- No automatic retry is applied to billed or side-effecting AI/provider calls.
+- Media and outbound runs use tenant-scoped idempotency keys; approval execution uses an atomic `approved → executing` claim before any provider mutation.
+- Stored files persist object keys, while short-lived download URLs are generated only on demand. Transient provider media URLs are downloaded and stored, never treated as permanent object keys.
 
 ## Production boundary
 

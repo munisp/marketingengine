@@ -105,6 +105,15 @@ export const workspaceRouter = createRouter({
     if (["csv", "rest"].includes(input.provider)) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "CSV and the ingestion API are configured through their dedicated workflows" });
     }
+    const adapters: Record<string, string> = {
+      meta: "meta_graph",
+      google_ads: "google_ads_rest",
+      search_console: "search_console_v1",
+      apollo: "apollo_business_match",
+      resend: "resend_email",
+      firecrawl: "firecrawl_scrape",
+    };
+    const adapter = adapters[input.provider] ?? "external_provider_required";
     const [{ id }] = await getDb().insert(connections).values({
       workspaceId: input.workspaceId,
       provider: input.provider,
@@ -112,10 +121,10 @@ export const workspaceRouter = createRouter({
       externalAccountId: input.externalAccountId || null,
       access: input.access,
       status: "action_required",
-      config: { credentialStatus: "not_supplied", adapter: "external_provider_required" },
+      config: { credentialStatus: "server_environment_required", adapter },
     }).returning();
-    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "connection.registered", entityType: "connection", entityId: id, metadata: { provider: input.provider, status: "action_required" } });
-    return { id, status: "action_required", message: "Account metadata saved. No connection test ran; provider credentials and an adapter are still required." };
+    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "connection.registered", entityType: "connection", entityId: id, metadata: { provider: input.provider, status: "action_required", adapter } });
+    return { id, status: "action_required", message: "Account metadata saved. No connection test ran and no external request was made; server credentials and a real provider response are still required." };
   }),
 
   campaigns: publicQuery.input(workspaceInput).query(async ({ ctx, input }) => {

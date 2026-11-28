@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { User } from "@db/pg-schema";
-import { apiTokens, auditLogs, memberships, performanceDaily } from "@db/pg-schema";
+import { apiTokens, auditLogs, campaigns, memberships, performanceDaily, seoProjects, toolRuns } from "@db/pg-schema";
 import type { TrpcContext } from "./context";
 
 const originalEnvironment = { ...process.env };
@@ -12,6 +12,7 @@ const client = new PGlite();
 let server: PGLiteSocketServer;
 let owner: User;
 let outsider: User;
+let reviewer: User;
 let workspaceId: number;
 let campaignId: number;
 let rawToken: string;
@@ -55,10 +56,16 @@ beforeAll(async () => {
     name: "Integration Outsider",
     email: "outsider@integration.test",
   }, true)))!;
+  reviewer = (await connection.withSystemTransaction(null, () => identity.provisionUserRecord({
+    unionId: "integration-reviewer",
+    name: "Integration Reviewer",
+    email: "reviewer@integration.test",
+  }, true)))!;
 
   const ownerCaller = appRouter.createCaller(context(owner));
   const workspace = await ownerCaller.workspace.create({ name: "PostgreSQL Integration", brandUrl: "" });
   workspaceId = workspace.id;
+  await ownerCaller.workspace.invite({ workspaceId, email: reviewer.email!, role: "admin" });
   const campaign = await ownerCaller.workspace.createCampaign({
     workspaceId,
     name: "Warehouse Search",
@@ -191,6 +198,126 @@ describe("PostgreSQL application integration", () => {
     expect(result.analytics.campaigns[0]?.campaign.id).toBe(campaignId);
   });
 
+  it("runs the SEO lifecycle with tenant isolation, second-person review and measured returns", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const reviewerCaller = appRouter.createCaller(context(reviewer));
+    const created = await ownerCaller.seo.createProject({
+      workspaceId,
+      title: "Search measurement guide",
+      targetQuery: "marketing measurement",
+      targetPage: "https://integration.test/measurement",
+      audience: "Marketing operators reconciling organic search returns",
+      searchIntent: "informational",
+    });
+    const draft = "A human-reviewed measurement guide with sufficient substantive content for the editorial workflow and explicit evidence boundaries.";
+    await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+      await connection.getDb().update(seoProjects).set({ brief: { source: "integration_fixture", evidenceNeeded: [] } }).where(eq(seoProjects.id, created.id));
+    });
+    await ownerCaller.seo.saveProject({ workspaceId, projectId: created.id, draft, status: "in_review" });
+    await expect(ownerCaller.seo.reviewProject({ workspaceId, projectId: created.id, decision: "approved" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await reviewerCaller.seo.reviewProject({ workspaceId, projectId: created.id, decision: "published" });
+    await ownerCaller.seo.recordOutcomes({ workspaceId, rows: [{ date: "2026-11-01", page: "https://integration.test/measurement", conversions: 4, revenue: 800 }] });
+    await ownerCaller.seo.recordCost({ workspaceId, projectId: created.id, date: "2026-11-01", provider: "Integration editorial", category: "content", amount: 200, externalEventId: "seo-integration-cost-1" });
+    const overview = await ownerCaller.seo.overview({ workspaceId, start: "2026-11-01", end: "2026-11-01" });
+    expect(overview.totals.conversions).toBe(4);
+    expect(overview.totals.revenue).toBe(800);
+    expect(overview.totals.cost).toBe(200);
+    expect(overview.totals.roi).toBe(3);
+    expect(overview.projects[0]?.project.status).toBe("published");
+    expect(overview.projects[0]?.project.reviewedBy).toBe(reviewer.id);
+    await expect(appRouter.createCaller(context(outsider)).seo.overview({ workspaceId, start: "2026-11-01", end: "2026-11-01" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("enforces independent video rights review and records blocked media without external success", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const reviewerCaller = appRouter.createCaller(context(reviewer));
+    const created = await ownerCaller.video.create({ workspaceId, title: "Measurement explainer", sourceContent: "An approved source article explaining warehouse measurement, organic search outcomes and content costs.", aspectRatio: "9:16" });
+    const storyboard = { scenes: [{ number: 1, visual: "Measurement ledger", narration: "Measure before generating.", rightsNote: "Original source" }] };
+    await ownerCaller.video.save({ workspaceId, projectId: created.id, storyboard, status: "in_review" });
+    await expect(ownerCaller.video.review({ workspaceId, projectId: created.id, decision: "approved", rightsStatus: "cleared" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await reviewerCaller.video.review({ workspaceId, projectId: created.id, decision: "approved", rightsStatus: "cleared" });
+    const previous = { key: process.env.KIE_API_KEY, image: process.env.KIE_IMAGE_API_URL };
+    delete process.env.KIE_API_KEY;
+    delete process.env.KIE_IMAGE_API_URL;
+    try {
+      const idempotencyKey = crypto.randomUUID();
+      const first = await ownerCaller.video.startRun({ workspaceId, projectId: created.id, stage: "image", prompt: "Original measurement diagram", idempotencyKey });
+      expect(first.run?.status).toBe("blocked");
+      expect(first.run?.externalCallMade).toBe(false);
+      expect(first.run?.externalRunId).toBeNull();
+      const repeated = await ownerCaller.video.startRun({ workspaceId, projectId: created.id, stage: "image", prompt: "Original measurement diagram", idempotencyKey });
+      expect(repeated.reused).toBe(true);
+      expect(repeated.run?.id).toBe(first.run?.id);
+      await expect(reviewerCaller.video.complete({ workspaceId, projectId: created.id })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    } finally {
+      if (previous.key === undefined) delete process.env.KIE_API_KEY; else process.env.KIE_API_KEY = previous.key;
+      if (previous.image === undefined) delete process.env.KIE_IMAGE_API_URL; else process.env.KIE_IMAGE_API_URL = previous.image;
+    }
+    await expect(appRouter.createCaller(context(outsider)).video.list({ workspaceId })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("enforces permissioned outbound review, opt-out and honest Resend status", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const reviewerCaller = appRouter.createCaller(context(reviewer));
+    const imported = await ownerCaller.growth.importProspects({ workspaceId, rows: [{
+      fullName: "Integration Prospect",
+      profileUrl: "https://www.linkedin.com/in/integration-prospect",
+      company: "Integration Ltd",
+      businessEmail: "prospect@integration.test",
+      engagementType: "manual",
+      sourceUrl: "https://integration.test/source",
+      permissionBasis: "consent",
+    }] });
+    expect(imported.rows).toBe(1);
+    const list = await ownerCaller.growth.list({ workspaceId });
+    const prospect = list.prospects.find((row) => row.fullName === "Integration Prospect")!;
+    const previousApollo = process.env.APOLLO_API_KEY;
+    delete process.env.APOLLO_API_KEY;
+    try {
+      const enrichment = await ownerCaller.growth.enrich({ workspaceId, prospectId: prospect.id });
+      expect(enrichment.status).toBe("blocked");
+    } finally {
+      if (previousApollo === undefined) delete process.env.APOLLO_API_KEY; else process.env.APOLLO_API_KEY = previousApollo;
+    }
+    const drafted = await ownerCaller.growth.createMessage({ workspaceId, prospectId: prospect.id, subject: "Measurement workflow", body: "A relevant business note about your measurement workflow and a possible exchange of operational notes." });
+    await ownerCaller.growth.updateMessage({ workspaceId, messageId: drafted.id, subject: "Measurement workflow", body: "A relevant business note about your measurement workflow and a possible exchange of operational notes.", submit: true });
+    await expect(ownerCaller.growth.reviewMessage({ workspaceId, messageId: drafted.id, decision: "approved" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await reviewerCaller.growth.reviewMessage({ workspaceId, messageId: drafted.id, decision: "approved" });
+    const previousResend = { key: process.env.RESEND_API_KEY, from: process.env.RESEND_FROM_EMAIL };
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM_EMAIL;
+    try {
+      const sent = await ownerCaller.growth.sendMessage({ workspaceId, messageId: drafted.id });
+      expect(sent.status).toBe("blocked");
+      const afterSend = await ownerCaller.growth.list({ workspaceId });
+      const message = afterSend.messages.find((row) => row.message.id === drafted.id)?.message;
+      expect(message?.externalCallMade).toBe(false);
+      expect(message?.externalMessageId).toBeNull();
+    } finally {
+      if (previousResend.key === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = previousResend.key;
+      if (previousResend.from === undefined) delete process.env.RESEND_FROM_EMAIL; else process.env.RESEND_FROM_EMAIL = previousResend.from;
+    }
+    await ownerCaller.growth.unsubscribe({ workspaceId, prospectId: prospect.id });
+    await expect(ownerCaller.growth.sendMessage({ workspaceId, messageId: drafted.id })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(appRouter.createCaller(context(outsider)).growth.list({ workspaceId })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("records a blocked Search Console sync without claiming an external call", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    await ownerCaller.workspace.configureConnection({ workspaceId, provider: "search_console", accountName: "Integration property", externalAccountId: "https://integration.test/", access: "read" });
+    const previousToken = process.env.SEARCH_CONSOLE_ACCESS_TOKEN;
+    delete process.env.SEARCH_CONSOLE_ACCESS_TOKEN;
+    try {
+      const result = await ownerCaller.seo.sync({ workspaceId, start: "2026-11-01", end: "2026-11-01" });
+      expect(result.status).toBe("blocked");
+      expect(result.rows).toBe(0);
+      expect(result.message).toContain("No external request was made");
+    } finally {
+      if (previousToken === undefined) delete process.env.SEARCH_CONSOLE_ACCESS_TOKEN;
+      else process.env.SEARCH_CONSOLE_ACCESS_TOKEN = previousToken;
+    }
+  });
+
   it("bootstraps the complete public demo and serves its PostgreSQL analytics", async () => {
     const publicCaller = appRouter.createCaller(context());
     const bootstrap = await publicCaller.workspace.bootstrap();
@@ -207,4 +334,173 @@ describe("PostgreSQL application integration", () => {
     expect(analytics.totals.revenue).toBeGreaterThan(0);
     expect(analytics.campaigns.length).toBe(6);
   }, 120_000);
+
+  it("keeps validate-only and unconnected execution free of external calls", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const reviewerCaller = appRouter.createCaller(context(reviewer));
+    const validated = await ownerCaller.approval.create({
+      workspaceId,
+      campaignId,
+      title: "Validate a budget without provider execution",
+      actionType: "budget_change",
+      rationale: "Warehouse evidence supports validation only; no provider call is intended.",
+      payload: { dailyBudget: 275 },
+      riskLevel: "low",
+      spendImpact: 25,
+      validateOnly: true,
+    });
+    await reviewerCaller.approval.review({ workspaceId, approvalId: validated.id, decision: "approved" });
+    await expect(reviewerCaller.approval.execute({ workspaceId, approvalId: validated.id })).resolves.toMatchObject({ status: "validated", externalCallMade: false });
+
+    const blocked = await ownerCaller.approval.create({
+      workspaceId,
+      campaignId,
+      title: "Block an unconnected campaign mutation",
+      actionType: "campaign_pause",
+      rationale: "This execution-capable proposal must stop because no provider connection exists.",
+      payload: { status: "paused" },
+      riskLevel: "medium",
+      spendImpact: 0,
+      validateOnly: false,
+    });
+    await reviewerCaller.approval.review({ workspaceId, approvalId: blocked.id, decision: "approved" });
+    await expect(reviewerCaller.approval.execute({ workspaceId, approvalId: blocked.id })).resolves.toMatchObject({ status: "blocked", externalCallMade: false });
+  });
+
+  it("dispatches a real Meta read contract and persists accurate provenance", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const connectionRecord = await ownerCaller.workspace.configureConnection({
+      workspaceId,
+      provider: "meta",
+      accountName: "Integration Meta account",
+      externalAccountId: "123456",
+      access: "read",
+    });
+    process.env.META_ACCESS_TOKEN = "test-only-router-token";
+    process.env.META_API_VERSION = "v23.0";
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: [{ campaign_id: "42", spend: "10.00" }] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const result = await ownerCaller.tool.execute({
+        workspaceId,
+        toolName: "meta.get_insights",
+        input: { connectionId: connectionRecord.id, start: "2026-11-01", end: "2026-11-02" },
+      });
+      expect(result).toMatchObject({ status: "completed", externalCallMade: true });
+      expect(result.output.rowCount).toBe(1);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+        const run = await connection.getDb().query.toolRuns.findFirst({ where: eq(toolRuns.id, result.id) });
+        expect(run?.externalCallMade).toBe(true);
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.META_ACCESS_TOKEN;
+      delete process.env.META_API_VERSION;
+    }
+  });
+
+  it("executes an approved Meta budget once and updates the local registry only after acceptance", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const reviewerCaller = appRouter.createCaller(context(reviewer));
+    const connectionRecord = await ownerCaller.workspace.configureConnection({
+      workspaceId,
+      provider: "meta",
+      accountName: "Integration Meta writer",
+      externalAccountId: "123456",
+      access: "write",
+    });
+    const created = await ownerCaller.workspace.createCampaign({ workspaceId, name: "Approval Adapter Campaign", channel: "meta", ownerId: owner.id, dailyBudget: 100 });
+    await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+      await connection.getDb().update(campaigns).set({ connectionId: connectionRecord.id, externalId: "42" })
+        .where(and(eq(campaigns.id, created.id), eq(campaigns.workspaceId, workspaceId)));
+    });
+    const proposal = await ownerCaller.approval.create({
+      workspaceId,
+      campaignId: created.id,
+      title: "Execute the approved provider budget",
+      actionType: "budget_change",
+      rationale: "Warehouse evidence and independent review authorize this deliberate provider mutation.",
+      payload: { dailyBudget: 90 },
+      riskLevel: "medium",
+      spendImpact: -10,
+      validateOnly: false,
+    });
+    await reviewerCaller.approval.review({ workspaceId, approvalId: proposal.id, decision: "approved" });
+    process.env.META_ACCESS_TOKEN = "test-only-router-token";
+    process.env.META_API_VERSION = "v23.0";
+    process.env.META_WRITE_ENABLED = "true";
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await expect(reviewerCaller.approval.execute({ workspaceId, approvalId: proposal.id })).resolves.toMatchObject({ status: "executed", externalCallMade: true });
+      await expect(reviewerCaller.approval.execute({ workspaceId, approvalId: proposal.id })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+        const campaign = await connection.getDb().query.campaigns.findFirst({ where: eq(campaigns.id, created.id) });
+        expect(campaign?.dailyBudget).toBe("90.00");
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.META_ACCESS_TOKEN;
+      delete process.env.META_API_VERSION;
+      delete process.env.META_WRITE_ENABLED;
+    }
+  });
+
+  it("records the Google budget lookup as an external call when no budget resource is returned", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const reviewerCaller = appRouter.createCaller(context(reviewer));
+    const connectionRecord = await ownerCaller.workspace.configureConnection({
+      workspaceId,
+      provider: "google_ads",
+      accountName: "Integration Google writer",
+      externalAccountId: "123-456-7890",
+      access: "write",
+    });
+    const created = await ownerCaller.workspace.createCampaign({ workspaceId, name: "Google Lookup Provenance Campaign", channel: "google", ownerId: owner.id, dailyBudget: 100 });
+    await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+      await connection.getDb().update(campaigns).set({ connectionId: connectionRecord.id, externalId: "42" })
+        .where(and(eq(campaigns.id, created.id), eq(campaigns.workspaceId, workspaceId)));
+    });
+    const proposal = await ownerCaller.approval.create({
+      workspaceId,
+      campaignId: created.id,
+      title: "Verify Google lookup provenance",
+      actionType: "budget_change",
+      rationale: "The mocked lookup must be recorded even when it returns no mutable budget resource.",
+      payload: { dailyBudget: 90 },
+      riskLevel: "medium",
+      spendImpact: -10,
+      validateOnly: false,
+    });
+    await reviewerCaller.approval.review({ workspaceId, approvalId: proposal.id, decision: "approved" });
+    process.env.GOOGLE_ADS_ACCESS_TOKEN = "test-only-router-google-token";
+    process.env.GOOGLE_ADS_DEVELOPER_TOKEN = "test-only-router-developer-token";
+    process.env.GOOGLE_ADS_API_VERSION = "v20";
+    process.env.GOOGLE_ADS_WRITE_ENABLED = "true";
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ results: [] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await expect(reviewerCaller.approval.execute({ workspaceId, approvalId: proposal.id })).resolves.toMatchObject({
+        status: "failed",
+        externalCallMade: true,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+        const campaign = await connection.getDb().query.campaigns.findFirst({ where: eq(campaigns.id, created.id) });
+        expect(campaign?.dailyBudget).toBe("100.00");
+        const audit = await connection.getDb().query.auditLogs.findFirst({
+          where: and(eq(auditLogs.action, "approval.execution_failed"), eq(auditLogs.entityId, String(proposal.id))),
+        });
+        expect(audit?.metadata).toMatchObject({ externalCallMade: true });
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.GOOGLE_ADS_ACCESS_TOKEN;
+      delete process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
+      delete process.env.GOOGLE_ADS_API_VERSION;
+      delete process.env.GOOGLE_ADS_WRITE_ENABLED;
+    }
+  });
 });

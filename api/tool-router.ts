@@ -1,7 +1,7 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { dashboards, toolRuns } from "@db/pg-schema";
+import { campaigns, connections, dashboards, toolRuns } from "@db/pg-schema";
 import { toolCatalog, warehouseSchema } from "@contracts/catalog";
 import { addUtcDays, toDateString } from "@contracts/analytics";
 import { createRouter, authedQuery, publicQuery } from "./middleware";
@@ -9,6 +9,35 @@ import { assertWorkspaceRead, assertWorkspaceWrite } from "./access";
 import { getAnalytics } from "./analytics";
 import { getDb } from "./queries/connection";
 import { recordAudit } from "./audit";
+import { fetchGoogleSearchTerms, fetchMetaInsights } from "./providers/ads";
+import { ProviderConfigurationError, ProviderRequestError } from "./providers/http";
+
+const providerReadInput = z.object({
+  connectionId: z.number().int().positive(),
+  campaignId: z.number().int().positive().optional(),
+  start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  end: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+});
+
+const dedicatedWorkflows: Record<string, string> = {
+  "kimi.performance_analysis": "agent.run with kind=performance_analysis",
+  "kimi.static_concepts": "agent.run with kind=static_concepts",
+  "kimi.creative_director": "agent.run with kind=creative_director",
+  "csv.import_metrics": "data.importCsv",
+  "storage.put_asset": "storage.upload",
+  "storage.get_asset": "storage.url",
+  "runtime.schedule": "data.createJob",
+  "meta.update_budget": "/approvals — create, independently review, then execute a budget proposal",
+  "google_ads.mutate": "/approvals — create, independently review, then execute a campaign proposal",
+  "kie.generate_image": "/video — approved storyboard and image production run",
+  "kie.generate_avatar": "/video — approved storyboard and avatar production run",
+  "elevenlabs.text_to_speech": "/video — approved storyboard and voice production run",
+  "fal.transcribe": "/video — source-asset transcription run",
+  "tesseract.motion_edit": "/video — source-asset motion-edit run",
+  "apollo.enrich_people": "/growth — permissioned engager enrichment",
+  "resend.send_email": "/growth — independently approved outbound message",
+  "firecrawl.scrape_brand": "/seo — content-project research",
+};
 
 export const toolRouter = createRouter({
   catalog: publicQuery.query(() => ({ tools: toolCatalog })),
@@ -31,15 +60,89 @@ export const toolRouter = createRouter({
     if (definition.writes) await assertWorkspaceWrite(ctx, input.workspaceId);
     else await assertWorkspaceRead(ctx, input.workspaceId);
 
-    let status: "completed" | "blocked" = "completed";
+    let status: "completed" | "blocked" | "failed" = "completed";
     let output: Record<string, unknown>;
-    if (definition.availability === "credentials_required") {
+    let externalCallMade = false;
+    let externalRunId: string | null = null;
+
+    if (input.toolName === "meta.get_insights" || input.toolName === "google_ads.search_terms") {
+      const parsed = providerReadInput.safeParse(input.input);
+      if (!parsed.success || parsed.data.start > parsed.data.end) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Provider reads require connectionId, a chronological start/end date range, and an optional campaignId" });
+      }
+      const read = parsed.data;
+      const connection = await getDb().query.connections.findFirst({
+        where: and(eq(connections.id, read.connectionId), eq(connections.workspaceId, input.workspaceId)),
+      });
+      const expectedProvider = input.toolName === "meta.get_insights" ? "meta" : "google_ads";
+      if (!connection || connection.provider !== expectedProvider || !connection.externalAccountId) {
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: `Select a ${definition.provider} connection with an external account ID in this workspace` });
+      }
+      let campaignExternalId: string | undefined;
+      if (read.campaignId) {
+        const campaign = await getDb().query.campaigns.findFirst({
+          where: and(eq(campaigns.id, read.campaignId), eq(campaigns.workspaceId, input.workspaceId)),
+        });
+        if (!campaign || campaign.connectionId !== connection.id || !campaign.externalId) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "The campaign must belong to the selected connection and have an external campaign ID" });
+        }
+        campaignExternalId = campaign.externalId;
+      }
+      try {
+        if (input.toolName === "meta.get_insights") {
+          const result = await fetchMetaInsights({
+            accountId: connection.externalAccountId,
+            campaignId: campaignExternalId,
+            start: read.start,
+            end: read.end,
+          });
+          externalCallMade = true;
+          output = {
+            data: result.data ?? [],
+            rowCount: result.data?.length ?? 0,
+            message: "Meta Ads insights returned by the provider. No local performance rows were changed.",
+            externalCallMade,
+          };
+        } else {
+          const result = await fetchGoogleSearchTerms({
+            customerId: connection.externalAccountId,
+            campaignId: campaignExternalId,
+            start: read.start,
+            end: read.end,
+          });
+          externalCallMade = true;
+          externalRunId = result.requestId ?? null;
+          output = {
+            data: result.results ?? [],
+            rowCount: result.results?.length ?? 0,
+            providerRequestId: externalRunId,
+            message: "Google Ads search terms returned by the provider. No local performance rows were changed.",
+            externalCallMade,
+          };
+        }
+      } catch (error) {
+        externalCallMade = error instanceof ProviderRequestError;
+        status = error instanceof ProviderConfigurationError ? "blocked" : "failed";
+        output = {
+          reason: error instanceof ProviderConfigurationError ? "provider_not_configured" : "provider_request_failed",
+          message: error instanceof Error ? error.message : "The provider read failed without a successful response.",
+          externalCallMade,
+        };
+      }
+    } else if (definition.availability === "credentials_required") {
       status = "blocked";
-      output = {
-        reason: "provider_credentials_and_adapter_required",
-        message: `No ${definition.provider} request was made. Configure a production connector adapter and credentials before using this tool.`,
-        externalCallMade: false,
-      };
+      const destination = dedicatedWorkflows[input.toolName];
+      output = destination
+        ? {
+            reason: input.toolName === "meta.update_budget" || input.toolName === "google_ads.mutate" ? "approval_required" : "dedicated_workflow_required",
+            message: `Use ${destination}. No external call was made by this generic runner.`,
+            externalCallMade: false,
+          }
+        : {
+            reason: "provider_adapter_unavailable",
+            message: `No ${definition.provider} adapter is available for this tool. No external request was made.`,
+            externalCallMade: false,
+          };
     } else if (input.toolName === "warehouse.explore_schema") {
       output = { tables: warehouseSchema, arbitrarySql: false };
     } else if (input.toolName === "warehouse.query") {
@@ -60,18 +163,9 @@ export const toolRouter = createRouter({
       output = { dashboardId: id, published: false, message: "Structured query saved as a workspace dashboard. Use Publish dashboard to create an embed token." };
     } else {
       status = "blocked";
-      const destinations: Record<string, string> = {
-        "kimi.performance_analysis": "agent.run with kind=performance_analysis",
-        "kimi.static_concepts": "agent.run with kind=static_concepts",
-        "kimi.creative_director": "agent.run with kind=creative_director",
-        "csv.import_metrics": "data.importCsv",
-        "storage.put_asset": "storage.upload",
-        "storage.get_asset": "storage.url",
-        "runtime.schedule": "data.createJob",
-      };
       output = {
         reason: "dedicated_workflow_required",
-        message: `Use ${destinations[input.toolName] ?? "the dedicated product workflow"}. No external call was made by this generic runner.`,
+        message: `Use ${dedicatedWorkflows[input.toolName] ?? "the dedicated product workflow"}. No external call was made by this generic runner.`,
         externalCallMade: false,
       };
     }
@@ -84,10 +178,12 @@ export const toolRouter = createRouter({
       status,
       input: input.input,
       output,
+      externalRunId,
+      externalCallMade,
       cost: "0",
       completedAt: new Date(),
     }).returning();
-    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: `tool.${status}`, entityType: "tool_run", entityId: id, metadata: { toolName: input.toolName, externalCallMade: false } });
-    return { id, status, output };
+    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: `tool.${status}`, entityType: "tool_run", entityId: id, metadata: { toolName: input.toolName, externalCallMade } });
+    return { id, status, output, externalCallMade, externalRunId };
   }),
 });
