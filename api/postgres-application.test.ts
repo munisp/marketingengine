@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { User } from "@db/pg-schema";
 import { apiTokens, auditLogs, campaigns, memberships, performanceDaily, prospects, revenueEvents, seoProjects, toolRuns } from "@db/pg-schema";
 import { getDomainBlueprint, marketCatalog } from "@contracts/market-catalog";
+import { growthStepId, recommendedGrowthGuides } from "@contracts/growth-catalog";
 import type { TrpcContext } from "./context";
 
 const originalEnvironment = { ...process.env };
@@ -660,7 +661,7 @@ describe("market launchpad application integration", () => {
         });
         expect(result.summary.checklistTotal).toBe(domain.setup.length);
         expect(result.summary.roas).toBeNull();
-        expect(result.external).toEqual({ livePaymentSync: false, whatsappDelivery: false, fxConversion: false });
+        expect(result.external).toEqual({ livePaymentSync: false, whatsappDelivery: false, fxConversion: false, externalAccountsConnected: false, externalCampaignsCreated: false, performanceGuaranteed: false });
       }
     }
     const all = await ownerCaller.launchpad.list({ workspaceId, countryCode: "NG", domainId: "plumbing", ...launchRange });
@@ -719,6 +720,54 @@ describe("market launchpad application integration", () => {
     expect(revenueAfter).toBe(revenueBefore);
     await expect(appRouter.createCaller(context(outsider)).launchpad.reconcile({ workspaceId, profileId })).rejects.toMatchObject({ code: "FORBIDDEN" });
   }, 60_000);
+
+  it("persists only namespaced recommended setup steps and local draft ad plans", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const profileId = launchProfileIds.get("PT:premium_transport")!;
+    const blueprint = getDomainBlueprint("PT", "premium_transport")!;
+    const googleGuide = recommendedGrowthGuides(blueprint).find((guide) => guide.id === "google_business")!;
+    const action = googleGuide.actions[0]!;
+    const stepId = growthStepId(googleGuide.id, action.id);
+    const updated = await ownerCaller.launchpad.setChecklistStep({ workspaceId, profileId, stepId, completed: true });
+    expect(updated.checklist[stepId]).toBe(true);
+    await expect(ownerCaller.launchpad.setChecklistStep({ workspaceId, profileId, stepId: "growth_tiktok_create", completed: true })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    const draft = {
+      workspaceId, profileId, platform: "google_ads" as const, objective: "enquiries" as const,
+      offer: "A pre-booked executive airport transfer with defined waiting terms",
+      audience: "Executive assistants and corporate travel bookers serving Lisbon arrivals",
+      locations: "Lisbon and airport transfer areas actually served", startDate: "2026-12-15",
+      schedule: "Run during staffed booking hours and review response coverage daily",
+      responseCapacity: "The booking coordinator answers and pauses demand when fleet capacity is full",
+      creative: "Original licensed vehicle and chauffeur imagery with clear pickup and waiting terms",
+      callToAction: "Request a transfer quote", destinationUrl: "https://example.com/executive-transfer",
+      dailyBudget: "100.50", durationDays: 7, contributionPerSale: "100.00",
+    };
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const saved = await ownerCaller.launchpad.saveAdPlan(draft);
+      expect(saved.externalCampaignCreated).toBe(false);
+      expect(saved.plan).toMatchObject({ currency: "EUR", dailyBudgetMinor: 10_050, plannedSpendMinor: 70_350, breakEvenSales: 8, status: "draft", externalCampaignCreated: false });
+      const listed = await ownerCaller.launchpad.list({ workspaceId, countryCode: "PT", domainId: "premium_transport", ...launchRange });
+      expect(listed.profile?.checklist[stepId]).toBe(true);
+      expect(listed.summary.checklistCompleted).toBe(0);
+      expect(listed.growth.plans).toHaveLength(1);
+      expect(listed.growth.plans[0]).toMatchObject({ platform: "google_ads", plannedSpendMinor: 70_350, externalCampaignCreated: false });
+      expect(listed.growth.mailingList.safeguards.join(" ")).toContain("Do not buy, rent, scrape");
+      expect(listed.external).toMatchObject({ externalAccountsConnected: false, externalCampaignsCreated: false, performanceGuaranteed: false });
+      const revised = await ownerCaller.launchpad.saveAdPlan({ ...draft, dailyBudget: "50.00" });
+      expect(revised.plan).toMatchObject({ plannedSpendMinor: 35_000, breakEvenSales: 4 });
+      expect((await ownerCaller.launchpad.list({ workspaceId, countryCode: "PT", domainId: "premium_transport", ...launchRange })).growth.plans).toHaveLength(1);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    await expect(ownerCaller.launchpad.saveAdPlan({ ...draft, platform: "tiktok_ads" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(ownerCaller.launchpad.saveAdPlan({ ...draft, dailyBudget: "1.234" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(ownerCaller.launchpad.saveAdPlan({ ...draft, startDate: "2026-02-30" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(appRouter.createCaller(context(outsider)).launchpad.saveAdPlan(draft)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  }, 30_000);
 
   it("keeps Portuguese EUR premium-transport bookings separate from Nigerian revenue facts", async () => {
     const ownerCaller = appRouter.createCaller(context(owner));
@@ -802,7 +851,7 @@ describe("market launchpad application integration", () => {
     expect(demo.profile).toMatchObject({ countryCode: "NG", domainId: "fashion_beauty", currency: "NGN" });
     expect(demo.summary.recordedSalesMinor).toBeGreaterThan(0);
     expect(demo.sales.every((sale) => sale.source === "seed")).toBe(true);
-    expect(demo.external).toEqual({ livePaymentSync: false, whatsappDelivery: false, fxConversion: false });
+    expect(demo.external).toEqual({ livePaymentSync: false, whatsappDelivery: false, fxConversion: false, externalAccountsConnected: false, externalCampaignsCreated: false, performanceGuaranteed: false });
     await expect(appRouter.createCaller(context(owner)).launchpad.setLiteMode({ workspaceId: bootstrap.activeWorkspaceId, profileId: demo.profile!.id, enabled: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(appRouter.createCaller(context(owner)).launchpad.recordSale({ workspaceId: bootstrap.activeWorkspaceId, profileId: demo.profile!.id, saleReference: "DEMO-MUTATION", saleDate: "2026-11-01", amount: "10", paymentMethod: "cash", campaignId: null, description: "Must not persist" })).rejects.toMatchObject({ code: "FORBIDDEN" });
   }, 120_000);

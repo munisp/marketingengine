@@ -12,6 +12,7 @@ import {
   whatsappHandoffUrl,
 } from "@contracts/launchpad";
 import { getDomainBlueprint, getMarketBlueprint, marketCatalog } from "@contracts/market-catalog";
+import { advertisingGuides, draftPlanView, growthGuides, growthStepId, mailingListGuide, recommendedAdvertisingGuides, recommendedGrowthGuides, type DraftAdPlan } from "@contracts/growth-catalog";
 
 const saleHeader = salesCsvHeaders.join(",");
 const settlementHeader = settlementCsvHeaders.join(",");
@@ -123,5 +124,53 @@ describe("WhatsApp handoff contract", () => {
     expect(url).toBe(`https://wa.me/2348012345678?text=${encodeURIComponent(message)}`);
     expect(message).not.toContain("{{");
     expect(fillHandoffTemplate("{{customer_name}}: {{enquiry}}", { customer_name: "Ada" })).toBe("Ada: not provided");
+  });
+});
+
+
+describe("novice external setup and advertising catalog", () => {
+  it("ships complete official-link guides and recommends a small relevant stack for every category", () => {
+    expect(new Set(growthGuides.map((guide) => guide.id)).size).toBe(growthGuides.length);
+    expect(new Set(advertisingGuides.map((guide) => guide.platform)).size).toBe(advertisingGuides.length);
+    const officialHosts = ["google.com", "whatsapp.com", "facebook.com", "instagram.com", "tiktok.com", "linkedin.com", "resend.com"];
+    for (const guide of growthGuides) {
+      expect(guide.actions.length).toBeGreaterThanOrEqual(5);
+      expect(new Set(guide.actions.map((action) => action.id)).size).toBe(guide.actions.length);
+      expect(guide.prerequisites.length).toBeGreaterThanOrEqual(2);
+      expect(guide.bestPractices.length).toBeGreaterThanOrEqual(3);
+      expect(guide.mistakes.length).toBeGreaterThanOrEqual(3);
+      expect(guide.officialLinks.length).toBeGreaterThan(0);
+      for (const link of guide.officialLinks) {
+        const url = new URL(link.url);
+        expect(url.protocol).toBe("https:");
+        expect(officialHosts.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`))).toBe(true);
+      }
+    }
+    for (const market of marketCatalog) {
+      for (const domain of market.domains) {
+        const recommended = recommendedGrowthGuides(domain);
+        expect(recommended.length).toBeGreaterThanOrEqual(2);
+        expect(recommended.length).toBeLessThanOrEqual(6);
+        expect(recommended.some((guide) => guide.id === "website_measurement")).toBe(true);
+        expect(recommended.some((guide) => guide.id === "email_list")).toBe(true);
+        expect(new Set(recommended.map((guide) => guide.id)).size).toBe(recommended.length);
+        expect(recommendedAdvertisingGuides(domain).length).toBeGreaterThan(0);
+      }
+    }
+    expect(recommendedGrowthGuides(getDomainBlueprint("NG", "plumbing")!).map((guide) => guide.id)).toContain("whatsapp_business");
+    expect(recommendedGrowthGuides(getDomainBlueprint("PT", "premium_transport")!).map((guide) => guide.id)).toEqual(expect.arrayContaining(["google_business", "whatsapp_business", "linkedin", "youtube"]));
+    expect(growthStepId("google_business", "create")).toBe("growth_google_business_create");
+  });
+
+  it("calculates planned spend and contribution break-even without forecasting customers", () => {
+    const plan: DraftAdPlan = {
+      platform: "google_ads", objective: "enquiries", offer: "A fixed-scope plumbing assessment", audience: "Property managers in the real service area", locations: "Lagos",
+      startDate: "2026-12-01", schedule: "Only staffed response hours", responseCapacity: "One coordinator answers and records enquiries", creative: "Original repair footage and an accurate fixed-scope offer", callToAction: "Request an assessment",
+      destinationUrl: "https://example.com/assessment", dailyBudgetMinor: 1_000_000, durationDays: 7, contributionPerSaleMinor: 300_000,
+      currency: "NGN", status: "draft", externalCampaignCreated: false, updatedAt: "2026-11-30T00:00:00.000Z",
+    };
+    expect(draftPlanView(plan)).toMatchObject({ plannedSpendMinor: 7_000_000, breakEvenSales: 24, status: "draft", externalCampaignCreated: false });
+    expect(draftPlanView({ ...plan, contributionPerSaleMinor: null }).breakEvenSales).toBeNull();
+    expect(mailingListGuide.safeguards.join(" ")).toContain("Do not buy, rent, scrape");
   });
 });

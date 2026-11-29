@@ -1,4 +1,6 @@
 import { parseCsv } from "./csv";
+import type { AdvertisingGuide, DraftAdPlanView, GrowthPlatformGuide } from "./growth-catalog";
+import { mailingListGuide } from "./growth-catalog";
 
 export const paymentMethods = [
   "cash",
@@ -117,10 +119,19 @@ export type LaunchpadListView = {
   handoffs: LaunchpadHandoffView[];
   summary: LaunchpadSummary;
   liteMode: boolean;
+  growth: {
+    guides: GrowthPlatformGuide[];
+    advertising: AdvertisingGuide[];
+    plans: DraftAdPlanView[];
+    mailingList: typeof mailingListGuide;
+  };
   external: {
     livePaymentSync: false;
     whatsappDelivery: false;
     fxConversion: false;
+    externalAccountsConnected: false;
+    externalCampaignsCreated: false;
+    performanceGuaranteed: false;
   };
 };
 

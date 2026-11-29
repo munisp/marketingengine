@@ -205,6 +205,14 @@ try {
   await expectRejection("launchpad checklist must be a JSON object", () => db.query(`INSERT INTO market_profiles
     (workspace_id, country_code, domain_id, currency, business_name, location, checklist)
     VALUES (101, 'NG', 'cleaning', 'NGN', 'Invalid Checklist', 'Lagos', '[]')`));
+  await expectRejection("growth ad plans must be a JSON object", () => db.query(`INSERT INTO market_profiles
+    (workspace_id, country_code, domain_id, currency, business_name, location, growth_plans)
+    VALUES (101, 'NG', 'cleaning', 'NGN', 'Invalid Growth Plans', 'Lagos', '[]')`));
+  await db.query(`UPDATE market_profiles SET growth_plans = '{"google_ads":{"platform":"google_ads","status":"draft","externalCampaignCreated":false,"dailyBudgetMinor":10050,"durationDays":7,"currency":"NGN"}}'::jsonb WHERE id = 9101`);
+  const growthPlans = await db.query("SELECT growth_plans FROM market_profiles WHERE id = 9101");
+  assert.equal(growthPlans.rows[0].growth_plans.google_ads.externalCampaignCreated, false);
+  assert.equal(growthPlans.rows[0].growth_plans.google_ads.dailyBudgetMinor, 10050);
+  results.push("guided growth plans remain tenant-scoped JSON draft objects");
 
   await db.query(`INSERT INTO offline_sales
     (id, workspace_id, market_profile_id, sale_reference, sale_date, amount_minor, currency, payment_method, payment_reference, settlement_status)

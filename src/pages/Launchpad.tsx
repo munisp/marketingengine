@@ -11,6 +11,7 @@ import {
   Globe2,
   HandCoins,
   MessageCircle,
+  Megaphone,
   Play,
   Printer,
   ReceiptText,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import { useWorkspace } from "@/components/product/workspace-provider";
+import { GrowthWorkspace } from "@/components/product/launchpad-growth";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, Notice, PageTitle, Panel, StatusBadge } from "@/components/product/ui";
 import { money, titleCase } from "@/lib/format";
 import {
@@ -35,14 +37,15 @@ import { getDomainBlueprint, getMarketBlueprint, marketCatalog, type DomainBluep
 
 type LaunchpadData = LaunchpadListView;
 type Profile = NonNullable<LaunchpadData["profile"]>;
-type Tab = "playbook" | "sales" | "settlements" | "handoffs" | "results";
+type Tab = "playbook" | "growth" | "sales" | "settlements" | "handoffs" | "results";
 
 const tabs: Array<{ id: Tab; label: string; icon: typeof ClipboardCheck }> = [
   { id: "playbook", label: "1. Set up & launch", icon: ClipboardCheck },
-  { id: "sales", label: "2. Record sales", icon: ReceiptText },
-  { id: "settlements", label: "3. Reconcile", icon: WalletCards },
-  { id: "handoffs", label: "4. Prepare enquiries", icon: MessageCircle },
-  { id: "results", label: "5. Review results", icon: Gauge },
+  { id: "growth", label: "2. Accounts, ads & list", icon: Megaphone },
+  { id: "sales", label: "3. Record sales", icon: ReceiptText },
+  { id: "settlements", label: "4. Reconcile", icon: WalletCards },
+  { id: "handoffs", label: "5. Prepare enquiries", icon: MessageCircle },
+  { id: "results", label: "6. Review results", icon: Gauge },
 ];
 
 function downloadCsv(filename: string, content: string) {
@@ -89,7 +92,7 @@ function SetupChecklist({ profile, blueprint }: { profile: Profile; blueprint: D
   const mutation = trpc.launchpad.setChecklistStep.useMutation({ onSuccess: async () => { await utils.launchpad.list.invalidate(); } });
   return (
     <section className="launch-checklist" aria-labelledby="setup-checklist-title">
-      <div className="launch-section-heading"><div><span className="eyebrow">Your no-experience setup list</span><h2 id="setup-checklist-title">Complete one step at a time</h2></div><span className="completion-count">{Object.values(profile.checklist).filter(Boolean).length}/{blueprint.setup.length} complete</span></div>
+      <div className="launch-section-heading"><div><span className="eyebrow">Your no-experience setup list</span><h2 id="setup-checklist-title">Complete one step at a time</h2></div><span className="completion-count">{blueprint.setup.filter((step) => profile.checklist[step.id] === true).length}/{blueprint.setup.length} complete</span></div>
       <div className="launch-step-list">{blueprint.setup.map((step, index) => {
         const complete = profile.checklist[step.id] === true;
         return <label className={complete ? "launch-step launch-step-complete" : "launch-step"} key={step.id}>
@@ -325,6 +328,7 @@ export default function Launchpad() {
           </>}
           <div className="launch-stage-tabs" role="tablist" aria-label="Launch workflow">{tabs.map(({ id, label, icon: Icon }) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}><Icon className="size-4" /><span>{label}</span></button>)}</div>
           {tab === "playbook" ? <Playbook data={data} blueprint={blueprint} /> : null}
+          {profile && tab === "growth" ? <GrowthWorkspace data={data} market={market} blueprint={blueprint} /> : null}
           {profile && tab === "sales" ? <SalesWorkspace key={`sales-${profile.id}`} data={data} market={market} /> : null}
           {profile && tab === "settlements" ? <SettlementsWorkspace key={`settlements-${profile.id}`} data={data} market={market} /> : null}
           {profile && tab === "handoffs" ? <HandoffsWorkspace key={`handoffs-${profile.id}`} data={data} blueprint={blueprint} /> : null}

@@ -13,6 +13,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import type { PaymentMethod, PaymentSettlementStatus, SettlementStatus } from "@contracts/launchpad";
+import type { AdvertisingPlatform, DraftAdPlan } from "@contracts/growth-catalog";
 
 // PostgreSQL control-plane schema for every application environment.
 const tenantId = (column = "workspace_id") => bigint(column, { mode: "number" }).notNull();
@@ -603,6 +604,7 @@ export const marketProfiles = pgTable("market_profiles", {
   businessName: varchar("business_name", { length: 160 }).notNull(),
   location: varchar("location", { length: 160 }).notNull(),
   checklist: jsonb("checklist").$type<Record<string, boolean>>().notNull().default({}),
+  growthPlans: jsonb("growth_plans").$type<Partial<Record<AdvertisingPlatform, DraftAdPlan>>>().notNull().default({}),
   liteMode: boolean("lite_mode").notNull().default(false),
   status: varchar("status", { length: 20 }).$type<"active" | "paused">().notNull().default("active"),
   activatedAt: timestamp("activated_at", { withTimezone: true }).defaultNow().notNull(),

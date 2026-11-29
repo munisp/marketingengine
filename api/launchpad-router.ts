@@ -20,6 +20,15 @@ import {
   type LaunchpadSummary,
 } from "@contracts/launchpad";
 import { getDomainBlueprint, getMarketBlueprint } from "@contracts/market-catalog";
+import {
+  advertisingPlatforms,
+  draftPlanView,
+  getGrowthStep,
+  mailingListGuide,
+  recommendedAdvertisingGuides,
+  recommendedGrowthGuides,
+  type DraftAdPlan,
+} from "@contracts/growth-catalog";
 import { authedQuery, createRouter, publicQuery } from "./middleware";
 import { assertUser, assertWorkspaceRead, assertWorkspaceWrite } from "./access";
 import { getDb } from "./queries/connection";
@@ -68,6 +77,23 @@ function handoffView(handoff: typeof customerHandoffs.$inferSelect) {
   return { ...handoff, handoffUrl: whatsappHandoffUrl(handoff.phoneE164, handoff.message) };
 }
 
+const externalBoundaries = {
+  livePaymentSync: false,
+  whatsappDelivery: false,
+  fxConversion: false,
+  externalAccountsConnected: false,
+  externalCampaignsCreated: false,
+  performanceGuaranteed: false,
+} as const;
+
+function growthCatalog(blueprint: ReturnType<typeof requireDomain>["blueprint"]) {
+  return {
+    guides: recommendedGrowthGuides(blueprint),
+    advertising: recommendedAdvertisingGuides(blueprint),
+    mailingList: mailingListGuide,
+  };
+}
+
 export const launchpadRouter = createRouter({
   list: publicQuery.input(selectorInput.extend({
     start: calendarDate,
@@ -93,7 +119,8 @@ export const launchpadRouter = createRouter({
         handoffs: [],
         summary: emptySummary(market.currency, blueprint.setup.length),
         liteMode: input.lite ?? false,
-        external: { livePaymentSync: false, whatsappDelivery: false, fxConversion: false },
+        growth: { ...growthCatalog(blueprint), plans: [] },
+        external: externalBoundaries,
       };
     }
     const liteMode = input.lite ?? profile.liteMode;
@@ -129,6 +156,11 @@ export const launchpadRouter = createRouter({
       handoffLinksClicked: handoffs.filter((row) => row.status === "link_clicked").length,
       checklistCompleted: Object.entries(profile.checklist).filter(([key, complete]) => validStepIds.has(key) && complete).length,
     };
+    const growth = growthCatalog(blueprint);
+    const plans = growth.advertising.flatMap((guide) => {
+      const plan = profile.growthPlans[guide.platform];
+      return plan ? [draftPlanView(plan)] : [];
+    });
     return {
       profile,
       profiles,
@@ -138,7 +170,8 @@ export const launchpadRouter = createRouter({
       handoffs: handoffs.slice(0, liteMode ? 5 : 25).map(handoffView),
       summary,
       liteMode,
-      external: { livePaymentSync: false, whatsappDelivery: false, fxConversion: false },
+      growth: { ...growth, plans },
+      external: externalBoundaries,
     };
   }),
 
@@ -165,13 +198,16 @@ export const launchpadRouter = createRouter({
   }),
 
   setChecklistStep: authedQuery.input(profileInput.extend({
-    stepId: z.string().regex(/^[a-z][a-z0-9_]*$/).max(64),
+    stepId: z.string().regex(/^[a-z][a-z0-9_]*$/).max(100),
     completed: z.boolean(),
   })).mutation(async ({ ctx, input }) => {
     await assertWorkspaceWrite(ctx, input.workspaceId);
     const profile = await requireMarketProfile(input.workspaceId, input.profileId);
     const blueprint = getDomainBlueprint(profile.countryCode, profile.domainId)!;
-    if (!blueprint.setup.some((step) => step.id === input.stepId)) throw new TRPCError({ code: "BAD_REQUEST", message: "Checklist step is not part of this business playbook" });
+    const isCoreStep = blueprint.setup.some((step) => step.id === input.stepId);
+    if (!isCoreStep && !getGrowthStep(input.stepId, blueprint)) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Checklist step is not part of this business or recommended growth playbook" });
+    }
     const checklist = { ...profile.checklist, [input.stepId]: input.completed };
     await getDb().update(marketProfiles).set({ checklist, updatedAt: new Date() }).where(and(eq(marketProfiles.workspaceId, input.workspaceId), eq(marketProfiles.id, profile.id)));
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "launchpad.checklist_updated", entityType: "market_profile", entityId: profile.id, metadata: { stepId: input.stepId, completed: input.completed } });
@@ -184,6 +220,66 @@ export const launchpadRouter = createRouter({
     await getDb().update(marketProfiles).set({ liteMode: input.enabled, updatedAt: new Date() }).where(and(eq(marketProfiles.workspaceId, input.workspaceId), eq(marketProfiles.id, profile.id)));
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "launchpad.lite_mode_updated", entityType: "market_profile", entityId: profile.id, metadata: { enabled: input.enabled } });
     return { enabled: input.enabled };
+  }),
+
+  saveAdPlan: authedQuery.input(profileInput.extend({
+    platform: z.enum(advertisingPlatforms),
+    objective: z.enum(["enquiries", "website_visits", "sales", "awareness"]),
+    offer: z.string().trim().min(10).max(1000),
+    audience: z.string().trim().min(10).max(1000),
+    locations: z.string().trim().min(2).max(500),
+    startDate: calendarDate,
+    schedule: z.string().trim().min(10).max(500),
+    responseCapacity: z.string().trim().min(10).max(500),
+    creative: z.string().trim().min(20).max(2000),
+    callToAction: z.string().trim().min(2).max(120),
+    destinationUrl: z.string().trim().url().max(1000).optional().or(z.literal("")),
+    dailyBudget: z.string().trim().max(40),
+    durationDays: z.number().int().min(1).max(90),
+    contributionPerSale: z.string().trim().max(40).default(""),
+  })).mutation(async ({ ctx, input }) => {
+    await assertWorkspaceWrite(ctx, input.workspaceId);
+    const profile = await requireMarketProfile(input.workspaceId, input.profileId);
+    const blueprint = getDomainBlueprint(profile.countryCode, profile.domainId)!;
+    if (!recommendedAdvertisingGuides(blueprint).some((guide) => guide.platform === input.platform)) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "This advertising channel is not recommended for the active category" });
+    }
+    let dailyBudgetMinor: number;
+    let contributionPerSaleMinor: number | null = null;
+    try {
+      dailyBudgetMinor = amountToMinor(input.dailyBudget, "daily budget");
+      if (dailyBudgetMinor > 100_000_000_000) throw new Error("daily budget is outside the supported planning range");
+      if (input.contributionPerSale) contributionPerSaleMinor = amountToMinor(input.contributionPerSale, "contribution per completed sale");
+    } catch (error) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Invalid planning amount" });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate) || Number.isNaN(Date.parse(`${input.startDate}T00:00:00.000Z`)) || new Date(`${input.startDate}T00:00:00.000Z`).toISOString().slice(0, 10) !== input.startDate) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Start date must be a valid calendar date" });
+    }
+    const plan: DraftAdPlan = {
+      platform: input.platform,
+      objective: input.objective,
+      offer: input.offer,
+      audience: input.audience,
+      locations: input.locations,
+      startDate: input.startDate,
+      schedule: input.schedule,
+      responseCapacity: input.responseCapacity,
+      creative: input.creative,
+      callToAction: input.callToAction,
+      destinationUrl: input.destinationUrl || null,
+      dailyBudgetMinor,
+      durationDays: input.durationDays,
+      contributionPerSaleMinor,
+      currency: profile.currency,
+      status: "draft",
+      externalCampaignCreated: false,
+      updatedAt: new Date().toISOString(),
+    };
+    const growthPlans = { ...profile.growthPlans, [input.platform]: plan };
+    await getDb().update(marketProfiles).set({ growthPlans, updatedAt: new Date() }).where(and(eq(marketProfiles.workspaceId, input.workspaceId), eq(marketProfiles.id, profile.id)));
+    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "launchpad.ad_draft_saved", entityType: "market_profile", entityId: profile.id, metadata: { platform: input.platform, currency: profile.currency, dailyBudgetMinor, durationDays: input.durationDays, externalCampaignCreated: false } });
+    return { plan: draftPlanView(plan), externalCampaignCreated: false as const };
   }),
 
   recordSale: authedQuery.input(profileInput.extend({
