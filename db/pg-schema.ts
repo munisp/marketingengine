@@ -14,6 +14,18 @@ import {
 } from "drizzle-orm/pg-core";
 import type { PaymentMethod, PaymentSettlementStatus, SettlementStatus } from "@contracts/launchpad";
 import type { AdvertisingPlatform, DraftAdPlan } from "@contracts/growth-catalog";
+import type {
+  AdjustmentType,
+  AgreementStatus,
+  AssessmentState,
+  ConversionProvider,
+  CustomerClass,
+  EnquiryStage,
+  EvidenceTier,
+  ExperimentConclusion,
+  ExperimentStatus,
+  RevenueChannel,
+} from "@contracts/revenue-assurance";
 
 // PostgreSQL control-plane schema for every application environment.
 const tenantId = (column = "workspace_id") => bigint(column, { mode: "number" }).notNull();
@@ -683,6 +695,215 @@ export const customerHandoffs = pgTable("customer_handoffs", {
   index("customer_handoff_profile_created").on(table.workspaceId, table.marketProfileId, table.createdAt),
 ]);
 
+export const commercialAgreements = pgTable("commercial_agreements", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  version: integer("version").notNull(),
+  status: varchar("status", { length: 20 }).$type<AgreementStatus>().notNull().default("draft"),
+  feeBasisPoints: integer("fee_basis_points").notNull(),
+  attributionWindowDays: integer("attribution_window_days").notNull(),
+  eligibleChannels: jsonb("eligible_channels").$type<RevenueChannel[]>().notNull(),
+  repeatPurchasesEligible: boolean("repeat_purchases_eligible").notNull().default(false),
+  processingFeesReduceBase: boolean("processing_fees_reduce_base").notNull().default(false),
+  refundWindowDays: integer("refund_window_days").notNull().default(0),
+  partialPaymentRule: varchar("partial_payment_rule", { length: 30 }).$type<"full_collection_only">().notNull().default("full_collection_only"),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  effectiveDate: date("effective_date", { mode: "string" }).notNull(),
+  newCustomerDefinition: text("new_customer_definition").notNull(),
+  eligibleRevenueDefinition: text("eligible_revenue_definition").notNull(),
+  exclusions: text("exclusions").notNull(),
+  invoiceTerms: text("invoice_terms").notNull(),
+  disputeProcedure: text("dispute_procedure").notNull(),
+  createdBy: userId("created_by"),
+  acceptedBy: optionalUserId("accepted_by"),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("commercial_agreement_workspace_profile_version").on(table.workspaceId, table.marketProfileId, table.version),
+  index("commercial_agreement_profile_status").on(table.workspaceId, table.marketProfileId, table.status),
+]);
+
+export const revenueReadiness = pgTable("revenue_readiness", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  contributionPerSaleMinor: bigint("contribution_per_sale_minor", { mode: "number" }).notNull(),
+  monthlyCapacitySales: integer("monthly_capacity_sales").notNull(),
+  responseOwner: varchar("response_owner", { length: 160 }).notNull(),
+  responseHours: varchar("response_hours", { length: 240 }).notNull(),
+  expectedMonthlyEligibleRevenueMinor: bigint("expected_monthly_eligible_revenue_minor", { mode: "number" }).notNull(),
+  monthlyOperatingCostMinor: bigint("monthly_operating_cost_minor", { mode: "number" }).notNull(),
+  lawfulFulfilmentConfirmed: boolean("lawful_fulfilment_confirmed").notNull().default(false),
+  accurateRecordsConfirmed: boolean("accurate_records_confirmed").notNull().default(false),
+  mediaSpendSeparateConfirmed: boolean("media_spend_separate_confirmed").notNull().default(false),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [uniqueIndex("revenue_readiness_workspace_profile").on(table.workspaceId, table.marketProfileId)]);
+
+export const revenueEnquiries = pgTable("revenue_enquiries", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  agreementId: bigint("agreement_id", { mode: "number" }).notNull(),
+  campaignId: bigint("campaign_id", { mode: "number" }),
+  enquiryReference: varchar("enquiry_reference", { length: 120 }).notNull(),
+  customerReference: varchar("customer_reference", { length: 120 }).notNull(),
+  sourceChannel: varchar("source_channel", { length: 20 }).$type<RevenueChannel>().notNull(),
+  enquiryDate: date("enquiry_date", { mode: "string" }).notNull(),
+  customerClass: varchar("customer_class", { length: 20 }).$type<CustomerClass>().notNull().default("unknown"),
+  permissionBasis: varchar("permission_basis", { length: 40 }).notNull(),
+  responseOwner: varchar("response_owner", { length: 160 }).notNull(),
+  stage: varchar("stage", { length: 20 }).$type<EnquiryStage>().notNull().default("new"),
+  qualificationNote: text("qualification_note").notNull().default(""),
+  lostReason: text("lost_reason").notNull().default(""),
+  respondedAt: timestamp("responded_at", { withTimezone: true }),
+  createdBy: userId("created_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("revenue_enquiry_profile_reference").on(table.workspaceId, table.marketProfileId, table.enquiryReference),
+  index("revenue_enquiry_profile_date").on(table.workspaceId, table.marketProfileId, table.enquiryDate),
+  index("revenue_enquiry_customer").on(table.workspaceId, table.marketProfileId, table.customerReference, table.enquiryDate),
+]);
+
+export const revenueAssessments = pgTable("revenue_assessments", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  agreementId: bigint("agreement_id", { mode: "number" }).notNull(),
+  enquiryId: bigint("enquiry_id", { mode: "number" }),
+  saleId: bigint("sale_id", { mode: "number" }).notNull(),
+  settlementId: bigint("settlement_id", { mode: "number" }),
+  cashCollectionConfirmed: boolean("cash_collection_confirmed").notNull().default(false),
+  state: varchar("state", { length: 30 }).$type<AssessmentState>().notNull(),
+  evidenceTier: varchar("evidence_tier", { length: 30 }).$type<EvidenceTier>().notNull(),
+  customerClass: varchar("customer_class", { length: 20 }).$type<CustomerClass>().notNull(),
+  grossMinor: bigint("gross_minor", { mode: "number" }).notNull(),
+  processingFeeMinor: bigint("processing_fee_minor", { mode: "number" }).notNull().default(0),
+  adjustmentMinor: bigint("adjustment_minor", { mode: "number" }).notNull().default(0),
+  eligibleMinor: bigint("eligible_minor", { mode: "number" }).notNull().default(0),
+  feeMinor: bigint("fee_minor", { mode: "number" }).notNull().default(0),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  reasonCodes: jsonb("reason_codes").$type<string[]>().notNull().default([]),
+  explanation: text("explanation").notNull(),
+  disputeReason: text("dispute_reason").notNull().default(""),
+  disputedBy: optionalUserId("disputed_by"),
+  disputedAt: timestamp("disputed_at", { withTimezone: true }),
+  assessedBy: userId("assessed_by"),
+  assessedAt: timestamp("assessed_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("revenue_assessment_workspace_sale").on(table.workspaceId, table.saleId),
+  index("revenue_assessment_profile_state").on(table.workspaceId, table.marketProfileId, table.state),
+  index("revenue_assessment_enquiry").on(table.workspaceId, table.enquiryId),
+]);
+
+export const revenueAdjustments = pgTable("revenue_adjustments", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  assessmentId: bigint("assessment_id", { mode: "number" }).notNull(),
+  type: varchar("type", { length: 20 }).$type<AdjustmentType>().notNull(),
+  amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+  externalReference: varchar("external_reference", { length: 160 }).notNull(),
+  occurredDate: date("occurred_date", { mode: "string" }).notNull(),
+  note: text("note").notNull().default(""),
+  createdBy: userId("created_by"),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("revenue_adjustment_external_reference").on(table.workspaceId, table.assessmentId, table.type, table.externalReference),
+  index("revenue_adjustment_profile_date").on(table.workspaceId, table.marketProfileId, table.occurredDate),
+]);
+
+export const revenueStatements = pgTable("revenue_statements", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  statementReference: varchar("statement_reference", { length: 120 }).notNull(),
+  periodStart: date("period_start", { mode: "string" }).notNull(),
+  periodEnd: date("period_end", { mode: "string" }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  status: varchar("status", { length: 20 }).$type<"issued" | "disputed" | "paid" | "void">().notNull().default("issued"),
+  eligibleMinor: bigint("eligible_minor", { mode: "number" }).notNull(),
+  feeMinor: bigint("fee_minor", { mode: "number" }).notNull(),
+  notes: text("notes").notNull().default(""),
+  createdBy: userId("created_by"),
+  issuedAt: timestamp("issued_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("revenue_statement_workspace_reference").on(table.workspaceId, table.statementReference),
+  index("revenue_statement_profile_period").on(table.workspaceId, table.marketProfileId, table.periodStart, table.periodEnd),
+]);
+
+export const revenueStatementLines = pgTable("revenue_statement_lines", {
+  id: id(),
+  workspaceId: tenantId(),
+  statementId: bigint("statement_id", { mode: "number" }).notNull(),
+  assessmentId: bigint("assessment_id", { mode: "number" }).notNull(),
+  agreementVersion: integer("agreement_version").notNull(),
+  saleReference: varchar("sale_reference", { length: 120 }).notNull(),
+  direction: varchar("direction", { length: 10 }).$type<"charge" | "credit">().notNull(),
+  grossMinor: bigint("gross_minor", { mode: "number" }).notNull(),
+  adjustmentMinor: bigint("adjustment_minor", { mode: "number" }).notNull(),
+  eligibleMinor: bigint("eligible_minor", { mode: "number" }).notNull(),
+  feeMinor: bigint("fee_minor", { mode: "number" }).notNull(),
+  explanation: text("explanation").notNull(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("revenue_statement_line_statement_assessment").on(table.workspaceId, table.statementId, table.assessmentId),
+  index("revenue_statement_line_assessment").on(table.workspaceId, table.assessmentId),
+]);
+
+export const conversionFeedback = pgTable("conversion_feedback", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  assessmentId: bigint("assessment_id", { mode: "number" }).notNull(),
+  provider: varchar("provider", { length: 20 }).$type<ConversionProvider>().notNull(),
+  conversionName: varchar("conversion_name", { length: 120 }).notNull(),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
+  payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+  status: varchar("status", { length: 20 }).$type<"prepared" | "blocked">().notNull(),
+  externalCallMade: boolean("external_call_made").notNull().default(false),
+  providerAccepted: boolean("provider_accepted").notNull().default(false),
+  blockedReason: text("blocked_reason").notNull().default(""),
+  createdBy: userId("created_by"),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("conversion_feedback_provider_assessment_name").on(table.workspaceId, table.provider, table.assessmentId, table.conversionName),
+  uniqueIndex("conversion_feedback_workspace_idempotency").on(table.workspaceId, table.idempotencyKey),
+  index("conversion_feedback_profile").on(table.workspaceId, table.marketProfileId, table.createdAt),
+]);
+
+export const revenueExperiments = pgTable("revenue_experiments", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  name: varchar("name", { length: 200 }).notNull(),
+  hypothesis: text("hypothesis").notNull(),
+  baselineDescription: text("baseline_description").notNull(),
+  comparisonDescription: text("comparison_description").notNull(),
+  startDate: date("start_date", { mode: "string" }).notNull(),
+  endDate: date("end_date", { mode: "string" }).notNull(),
+  stoppingRule: text("stopping_rule").notNull(),
+  minimumEnquiriesPerGroup: integer("minimum_enquiries_per_group").notNull(),
+  baselineEnquiries: integer("baseline_enquiries").notNull().default(0),
+  comparisonEnquiries: integer("comparison_enquiries").notNull().default(0),
+  baselineSales: integer("baseline_sales").notNull().default(0),
+  comparisonSales: integer("comparison_sales").notNull().default(0),
+  controlledDesignConfirmed: boolean("controlled_design_confirmed").notNull().default(false),
+  status: varchar("status", { length: 30 }).$type<ExperimentStatus>().notNull().default("draft"),
+  conclusion: varchar("conclusion", { length: 40 }).$type<ExperimentConclusion>().notNull().default("not_evaluated"),
+  resultNote: text("result_note").notNull().default(""),
+  createdBy: userId("created_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [index("revenue_experiment_profile").on(table.workspaceId, table.marketProfileId, table.startDate)]);
+
 export type SeoMetricDaily = typeof seoMetricsDaily.$inferSelect;
 export type SeoProject = typeof seoProjects.$inferSelect;
 export type VideoProject = typeof videoProjects.$inferSelect;
@@ -695,3 +916,12 @@ export type MarketProfile = typeof marketProfiles.$inferSelect;
 export type OfflineSale = typeof offlineSales.$inferSelect;
 export type PaymentSettlement = typeof paymentSettlements.$inferSelect;
 export type CustomerHandoff = typeof customerHandoffs.$inferSelect;
+export type CommercialAgreement = typeof commercialAgreements.$inferSelect;
+export type RevenueReadiness = typeof revenueReadiness.$inferSelect;
+export type RevenueEnquiry = typeof revenueEnquiries.$inferSelect;
+export type RevenueAssessment = typeof revenueAssessments.$inferSelect;
+export type RevenueAdjustment = typeof revenueAdjustments.$inferSelect;
+export type RevenueStatement = typeof revenueStatements.$inferSelect;
+export type RevenueStatementLine = typeof revenueStatementLines.$inferSelect;
+export type ConversionFeedback = typeof conversionFeedback.$inferSelect;
+export type RevenueExperiment = typeof revenueExperiments.$inferSelect;

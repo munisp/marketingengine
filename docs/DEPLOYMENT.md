@@ -57,7 +57,7 @@ npm run test:postgres
 
 Create separate migration, `marketing_runtime`, and allocator roles through the environment's role/secret manager before applying the grant script. `marketing_runtime` must be a login role for the application but must not be a superuser, table owner, or `BYPASSRLS` role. The grant script intentionally does not create the role or assign a password.
 
-The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 36-table Drizzle mapping is in `db/pg-schema.ts`.
+The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 45-table Drizzle mapping is in `db/pg-schema.ts`.
 
 Configure the application's `DATABASE_URL` with the restricted PostgreSQL runtime role. Other URL schemes are rejected before a pool is created. The application integration suite covers real tRPC/REST calls, onboarding, nested savepoints, scoped token ingestion, published embeds, and complete demo seeding through the PostgreSQL wire protocol. Repeat migration, grants, CRUD, upsert, shared-cost, tenant-isolation, and quarantine checks with the real target role hierarchy; local PGlite verification does not replace that environment test.
 
@@ -90,6 +90,23 @@ Re-importing an identical reference is idempotent. Reusing it with changed detai
 WhatsApp handoffs prepare local `wa.me` deep links only after contact-permission confirmation. No Cloud API credential is required because the platform makes no WhatsApp request. `external_call_made` is database-constrained to false, and clicks are not delivery or customer evidence. If a future provider integration is added, it must use a separate governed adapter and explicit delivery evidence rather than changing the meaning of existing handoff rows.
 
 Lite mode is a persisted per-profile preference, not a different ledger. It limits returned ledger/handoff/campaign rows and visual content while preserving full selected-period totals. Test deliberate refresh, low-bandwidth rendering, print output, and mobile navigation after frontend changes. Demo sales and handoffs are synthetic and seeded only into the demo workspace; real workspaces start empty.
+
+## Revenue-assurance operations
+
+Apply `0011_revenue_assurance.sql` after `0010_guided_growth.sql` and before the current `runtime-grants.sql`. The migration creates nine tenant-scoped tables for commercial versions, readiness, enquiries, assessments, adjustments, statements, immutable lines, conversion feedback, and experiments. Repeat all 66 direct database checks and the 32 node-postgres application integration tests against the target role hierarchy. The runtime role must not be a superuser, table owner, or `BYPASSRLS` role.
+
+Before enabling tenant use, obtain appropriate legal/tax review of the agreement text and invoice process in each operating jurisdiction. Configure the commercial percentage, eligible channels, attribution and refund windows, repeat-purchase and processing-fee rules, and explicit exclusions. There is no upfront platform fee, but media spend remains separate and is never deducted silently unless the signed terms define the eligible base. The platform does not guarantee customers, revenue, profit, or incrementality.
+
+Operational sequence:
+
+1. Activate the launchpad profile and retain its NGN or EUR sales/settlement ledger.
+2. Save a draft agreement, enter fulfilment/response/capacity/unit-economics assumptions, and pass every readiness gate before acceptance. Expected fee and platform contribution are arithmetic from entered assumptions, not a demand forecast.
+3. Record only permissioned enquiries with stable internal customer references and actual eligible source channels. Mark the enquiry won with qualification evidence before assessing a sale.
+4. Record completed sales and reconcile actual collections in the launchpad. Non-cash sales require exact matched settlement arithmetic; cash requires an explicit assessment-time collection confirmation.
+5. Review every assessment's state, evidence tier, reason codes, rule version, adjustments, and explanation. Existing/unknown customers, disallowed repeats, out-of-window sales, ineligible channels, pending/mismatched settlements, unconfirmed cash, and disputes do not enter new charges.
+6. Issue statements deliberately after the refund window. Never update an issued line directly. Record refunds, chargebacks, taxes, or pass-through exclusions as positive adjustments, recalculate, then issue the resulting credit or charge delta. Back up statements and audit history with PostgreSQL and test credit-only periods.
+7. Use experiments only with a declared baseline, comparison, stopping rule, and adequate sample. `insufficient_data` is an expected valid outcome. Contractual fee attribution must not be presented as a causal lift study.
+8. Treat conversion feedback as local preparation only. No provider credential enables delivery in this release. Rows remain `blocked`, `externalCallMade=false`, and `providerAccepted=false`; payload hashes and deduplication do not prove external delivery or acceptance. A future adapter requires a separately reviewed consent, security, idempotency, and live-provider acceptance change.
 
 ## Provider credentials and write enablement
 
@@ -167,9 +184,11 @@ Deploy OpenSearch, Wazuh, and OpenCTI in the security namespace. Configure authe
 - Live Kimi structured output and quota degradation pass without a hardcoded model ID.
 - Live TypeSafe Choice/Score/Noul responses pass contract validation; shadow/advisory calibration, idempotency, human override, model pinning, and decision-cost reconciliation are accepted without any direct downstream execution.
 - Every implemented provider passes mocked contract tests and a real low-risk account rehearsal; providers without an implemented adapter remain `blocked`.
-- PostgreSQL target-role RLS tests pass, including the four launchpad tables and their reference, cash, fee, settlement-link, phone, and no-external-call constraints.
+- PostgreSQL target-role RLS tests pass, including the four launchpad tables and nine revenue-assurance tables, immutable commercial versions and statement lines, non-negative assessed fees, positive deduplicated adjustments, no-external-call feedback, controlled experiments, and cross-tenant reads/writes.
 - Launchpad CSV imports and exact reconciliation are rehearsed with redacted real exports; totals are independently checked in the original currency, and no live payment synchronization is inferred.
 - WhatsApp handoffs remain user-driven unless a separately accepted provider adapter supplies real status evidence; link preparation/clicks are never accepted as delivery proof.
+- A redacted real-tenant rehearsal verifies agreement acceptance, enquiry/sale/customer matching, collected-payment evidence, fee arithmetic, refund-window timing, statement and credit-note totals, dispute handling, audit retention, tax/legal review, and read-only role enforcement. No synthetic assessment is accepted as a real invoice.
+- Any future conversion-feedback provider is accepted separately with consent/privacy review, deduplicated low-risk delivery, real provider response evidence, and zero change to historical blocked records' meaning.
 - Lakehouse replay reconciles facts, shared costs, previous periods, and coarse geography.
 - Mojaloop PKI, quotes, transfer callbacks, retries, and TigerBeetle reconciliation pass in a Mojaloop test environment.
 - Backup/restore, disaster recovery, alert delivery, and cost-quarantine procedures are exercised.

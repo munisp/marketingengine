@@ -273,14 +273,128 @@ try {
   assert.equal(crossTenantUpdate.rowCount, 0);
   results.push("launchpad cross-tenant UPDATE affects zero rows");
 
+  // Revenue assurance: exercise the restricted runtime role and immutable commercial evidence.
+  await db.query("SELECT set_config('app.workspace_id', '101', false)");
+  await db.query(`INSERT INTO commercial_agreements
+    (id, workspace_id, market_profile_id, version, status, fee_basis_points, attribution_window_days,
+     eligible_channels, processing_fees_reduce_base, currency, effective_date, new_customer_definition,
+     eligible_revenue_definition, exclusions, invoice_terms, dispute_procedure, created_by, accepted_by, accepted_at)
+    VALUES (910400, 101, 9101, 1, 'accepted', 1000, 30, '["google"]', true, 'NGN', '2026-01-01',
+      'A new customer has no earlier completed sale in this market profile.',
+      'Only fully collected qualifying sales less adjustments are eligible revenue.',
+      'Existing customers, unpaid sales and unsupported attribution are excluded.',
+      'Statements are issued deliberately after verified collection and refund terms.',
+      'Disputed entries are excluded and corrections use immutable credit lines.', 1, 1, now())`);
+  await expectRejection("success-fee rate must be positive and bounded", () => db.query(`INSERT INTO commercial_agreements
+    (workspace_id, market_profile_id, version, fee_basis_points, attribution_window_days, eligible_channels,
+     currency, effective_date, new_customer_definition, eligible_revenue_definition, exclusions, invoice_terms,
+     dispute_procedure, created_by)
+    VALUES (101, 9102, 1, 0, 30, '["google"]', 'EUR', '2026-01-01',
+      'A new customer has no earlier completed sale in this market profile.',
+      'Only fully collected qualifying sales less adjustments are eligible revenue.',
+      'Existing customers, unpaid sales and unsupported attribution are excluded.',
+      'Statements are issued deliberately after verified collection and refund terms.',
+      'Disputed entries are excluded and corrections use immutable credit lines.', 1)`));
+  await expectRejection("accepted commercial terms are immutable", () => db.query("UPDATE commercial_agreements SET fee_basis_points = 1200 WHERE id = 910400"));
+  await db.query(`INSERT INTO revenue_readiness
+    (id, workspace_id, market_profile_id, contribution_per_sale_minor, monthly_capacity_sales, response_owner,
+     response_hours, expected_monthly_eligible_revenue_minor, monthly_operating_cost_minor,
+     lawful_fulfilment_confirmed, accurate_records_confirmed, media_spend_separate_confirmed, currency)
+    VALUES (910401, 101, 9101, 10000, 100, 'Named owner', 'Weekdays 08:00-18:00', 1000000, 1000, true, true, true, 'NGN')`);
+  await db.query("UPDATE offline_sales SET customer_reference = 'SQL-CUSTOMER' WHERE id = 910102");
+  await db.query(`INSERT INTO revenue_enquiries
+    (id, workspace_id, market_profile_id, agreement_id, campaign_id, enquiry_reference, customer_reference,
+     source_channel, enquiry_date, customer_class, permission_basis, response_owner, stage, qualification_note, created_by)
+    VALUES (910402, 101, 9101, 910400, 1001, 'SQL-ENQUIRY', 'SQL-CUSTOMER', 'google', '2026-11-01',
+      'new', 'customer_request', 'Named owner', 'won', 'Qualified with service details', 1)`);
+  await db.query(`INSERT INTO revenue_assessments
+    (id, workspace_id, market_profile_id, agreement_id, enquiry_id, sale_id, settlement_id, state, evidence_tier,
+     customer_class, gross_minor, processing_fee_minor, adjustment_minor, eligible_minor, fee_minor, currency,
+     reason_codes, explanation, assessed_by)
+    VALUES (910403, 101, 9101, 910400, 910402, 910102, 910201, 'eligible', 'verified', 'new',
+      20000, 500, 500, 19000, 1900, 'NGN', '[]', 'Agreement v1 verified collection and adjustment arithmetic.', 1)`);
+  await expectRejection("assessed success fees cannot be negative", () => db.query(`INSERT INTO revenue_assessments
+    (workspace_id, market_profile_id, agreement_id, enquiry_id, sale_id, state, evidence_tier, customer_class,
+     gross_minor, eligible_minor, fee_minor, currency, explanation, assessed_by)
+    VALUES (101, 9101, 910400, 910402, 910101, 'ineligible', 'insufficient', 'unknown', 10000, 0, -1,
+      'NGN', 'Invalid negative fee.', 1)`));
+  await db.query(`INSERT INTO revenue_adjustments
+    (id, workspace_id, market_profile_id, assessment_id, type, amount_minor, external_reference, occurred_date, created_by)
+    VALUES (910404, 101, 9101, 910403, 'refund', 500, 'SQL-REFUND', '2026-11-05', 1)`);
+  await expectRejection("revenue adjustments must be positive", () => db.query(`INSERT INTO revenue_adjustments
+    (workspace_id, market_profile_id, assessment_id, type, amount_minor, external_reference, occurred_date, created_by)
+    VALUES (101, 9101, 910403, 'chargeback', 0, 'SQL-INVALID-ADJUSTMENT', '2026-11-05', 1)`));
+  await expectRejection("adjustment external references are deduplicated", () => db.query(`INSERT INTO revenue_adjustments
+    (workspace_id, market_profile_id, assessment_id, type, amount_minor, external_reference, occurred_date, created_by)
+    VALUES (101, 9101, 910403, 'refund', 500, 'SQL-REFUND', '2026-11-05', 1)`));
+  await db.query(`INSERT INTO revenue_statements
+    (id, workspace_id, market_profile_id, statement_reference, period_start, period_end, currency, eligible_minor, fee_minor, created_by)
+    VALUES (910405, 101, 9101, 'SQL-STATEMENT', '2026-11-01', '2026-11-30', 'NGN', 19000, 1900, 1)`);
+  await db.query(`INSERT INTO revenue_statement_lines
+    (id, workspace_id, statement_id, assessment_id, agreement_version, sale_reference, direction,
+     gross_minor, adjustment_minor, eligible_minor, fee_minor, explanation)
+    VALUES (910406, 101, 910405, 910403, 1, 'TRANSFER-SALE', 'charge', 20000, 500, 19000, 1900, 'Immutable agreement v1 line.')`);
+  await expectRejection("issued statement lines cannot be updated", () => db.query("UPDATE revenue_statement_lines SET fee_minor = 2000 WHERE id = 910406"));
+  await expectRejection("issued statement lines cannot be deleted", () => db.query("DELETE FROM revenue_statement_lines WHERE id = 910406"));
+  await db.query(`INSERT INTO conversion_feedback
+    (id, workspace_id, market_profile_id, assessment_id, provider, conversion_name, idempotency_key,
+     payload_hash, status, blocked_reason, created_by)
+    VALUES (910407, 101, 9101, 910403, 'google_ads', 'eligible_collected_sale', 'sql-feedback-key-0001',
+      repeat('a', 64), 'blocked', 'No provider delivery configured; no request made.', 1)`);
+  await expectRejection("conversion feedback cannot claim an external call", () => db.query(`INSERT INTO conversion_feedback
+    (workspace_id, market_profile_id, assessment_id, provider, conversion_name, idempotency_key, payload_hash,
+     status, external_call_made, provider_accepted, blocked_reason, created_by)
+    VALUES (101, 9101, 910403, 'meta_ads', 'sale', 'sql-feedback-key-0002', repeat('b', 64), 'prepared', true, true, '', 1)`));
+  await expectRejection("conversion feedback idempotency keys are unique", () => db.query(`INSERT INTO conversion_feedback
+    (workspace_id, market_profile_id, assessment_id, provider, conversion_name, idempotency_key, payload_hash,
+     status, blocked_reason, created_by)
+    VALUES (101, 9101, 910403, 'meta_ads', 'sale', 'sql-feedback-key-0001', repeat('b', 64), 'blocked', 'Duplicate.', 1)`));
+  await db.query(`INSERT INTO revenue_experiments
+    (id, workspace_id, market_profile_id, name, hypothesis, baseline_description, comparison_description,
+     start_date, end_date, stopping_rule, minimum_enquiries_per_group, baseline_enquiries, comparison_enquiries,
+     baseline_sales, comparison_sales, controlled_design_confirmed, status, conclusion, result_note, created_by)
+    VALUES (910408, 101, 9101, 'Controlled comparison', 'A specific page may improve completed sales.',
+      'Original page', 'Specific page', '2026-11-01', '2026-11-30', 'Stop after twenty enquiries per group.',
+      20, 5, 4, 1, 2, true, 'insufficient_data', 'insufficient_data', 'No causal conclusion.', 1)`);
+  await expectRejection("completed experiments require a controlled design", () => db.query(`INSERT INTO revenue_experiments
+    (workspace_id, market_profile_id, name, hypothesis, baseline_description, comparison_description,
+     start_date, end_date, stopping_rule, minimum_enquiries_per_group, baseline_enquiries, comparison_enquiries,
+     controlled_design_confirmed, status, conclusion, created_by)
+    VALUES (101, 9101, 'Invalid experiment', 'An unsupported causal claim must not be accepted.',
+      'Original page', 'Specific page', '2026-11-01', '2026-11-30', 'Stop after twenty enquiries per group.',
+      20, 20, 20, false, 'completed', 'supports_hypothesis', 1)`));
+  await expectRejection("experiment sales cannot exceed enquiries", () => db.query(`UPDATE revenue_experiments
+    SET baseline_enquiries = 0, baseline_sales = 1 WHERE id = 910408`));
+  results.push("revenue agreements, evidence, money, immutable statements, feedback and experiment constraints");
+
+  await db.query("SELECT set_config('app.workspace_id', '202', false)");
+  const revenueTables = ["commercial_agreements", "revenue_readiness", "revenue_enquiries", "revenue_assessments", "revenue_adjustments", "revenue_statements", "revenue_statement_lines", "conversion_feedback", "revenue_experiments"];
+  for (const table of revenueTables) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one rows`);
+  }
+  await expectRejection("revenue assurance cross-tenant INSERT blocked", () => db.query(`INSERT INTO commercial_agreements
+    (workspace_id, market_profile_id, version, fee_basis_points, attribution_window_days, eligible_channels,
+     currency, effective_date, new_customer_definition, eligible_revenue_definition, exclusions, invoice_terms,
+     dispute_procedure, created_by)
+    VALUES (101, 9101, 2, 1000, 30, '["google"]', 'NGN', '2026-01-01',
+      'A new customer has no earlier completed sale in this market profile.',
+      'Only fully collected qualifying sales less adjustments are eligible revenue.',
+      'Existing customers, unpaid sales and unsupported attribution are excluded.',
+      'Statements are issued deliberately after verified collection and refund terms.',
+      'Disputed entries are excluded and corrections use immutable credit lines.', 1)`));
+  const crossTenantAssessmentUpdate = await db.query("UPDATE revenue_assessments SET fee_minor = 0 WHERE id = 910403");
+  assert.equal(crossTenantAssessmentUpdate.rowCount, 0);
+  results.push("all nine revenue-assurance tables enforce tenant reads and writes");
+
   const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
     WHERE schemaname = 'public' ORDER BY tablename`);
-  assert.equal(tables.rows.length, 36);
+  assert.equal(tables.rows.length, 45);
   assert.ok(tables.rows.every((table) => table.rowsecurity));
   const forced = await db.query(`SELECT relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relforcerowsecurity`);
   assert.deepEqual(forced.rows, []);
-  results.push("36 tables with RLS enabled and forced");
+  results.push("45 tables with RLS enabled and forced");
 
   console.log(`PostgreSQL verification passed (${results.length} checks)`);
   for (const result of results) console.log(`  ✓ ${result}`);

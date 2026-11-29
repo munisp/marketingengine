@@ -92,6 +92,25 @@ Nigerian categories are plumbing, electrical/power, cleaning/facilities, moving/
 
 The premium-transport workflow keeps quoted, confirmed, completed, cancelled/refunded, and settled states conceptually separate. Only completed sales enter the offline-sales ledger. Operators must verify availability, flight details, licensing, insurance, driver/vehicle standards, waiting/parking/toll boundaries, changes, and cancellation terms themselves. Passenger and trip details are minimized; the playbook does not authorize public exposure of customer evidence.
 
+## Small-business revenue model and industry-practice recommendations
+
+The platform's commercial goal is implemented as an evidence workflow, not a promise that software automatically creates demand.
+
+| Requested capability / recommendation | Product implementation | Status |
+| --- | --- | --- |
+| No upfront fee; percentage of generated revenue | Versioned commercial agreements charge an agreed percentage only of eligible, platform-attributed revenue actually collected; advertising spend remains separate | Implemented locally; legal/tax and real billing acceptance required |
+| Honest acquisition claims | High-intent demand capture, selective demand creation, response ownership, referrals, permissioned retention, capacity and collected-contribution guidance; explicit no-guarantee language | Implemented |
+| Enquiry-to-sale evidence | Accepted rule version, permissioned enquiry, won qualification, completed sale, collected payment, settlement reconciliation, adjustments, statement | Implemented locally |
+| New-customer revenue only | Stable customer references, pre-enquiry sale detection, unknown/existing exclusions, and agreement-controlled repeat-purchase treatment | Implemented locally |
+| Precise eligible-revenue rules | Eligible channels, inclusive attribution window, campaign consistency, matched non-cash collection, explicit cash confirmation, processing-fee option, and refund/chargeback/tax/pass-through deductions | Implemented locally |
+| Deterministic success fees | Integer minor units, bounded basis points, half-up rounding, exact per-line explanation, and immutable original agreement version | Implemented |
+| Sustainable operations | Response owner/hours, fulfilment capacity, contribution per sale, expected eligible revenue, monthly platform service cost, and acceptance-blocking economics gates | Implemented as planning arithmetic; not a viability forecast |
+| Tenant statements and corrections | Deliberate post-refund-window issuance, immutable lines, duplicate-billing prevention, signed net totals, charge/credit deltas, disputes, CSV line export | Implemented locally |
+| Advertising conversion feedback | Verified-eligibility filter, privacy confirmation, payload hash, dual deduplication, and explicit blocked/no-external-call state | Preparation implemented; provider delivery deliberately not integrated |
+| Incrementality testing | Hypothesis, baseline/comparison, dates, stopping rule, minimum sample, controlled-design confirmation, insufficient-data outcomes, and period-specific result notes | Implemented locally; no real-world uplift claim |
+
+Industry practice is encoded as a sequence: agree commercial credit rules before acquisition; prioritize high-intent demand where suitable; ensure a named person responds during staffed hours; use demand creation selectively rather than promising universal performance; earn referrals and retention permission; optimize collected customer contribution rather than clicks alone; test causal questions separately with an adequate controlled design.
+
 ## Measurement boundaries
 
 - Search Console supplies impressions, clicks, and position. Position is aggregated as an impression-weighted average.
@@ -111,6 +130,11 @@ The premium-transport workflow keeps quoted, confirmed, completed, cancelled/ref
 - Mailing-list growth is permission-based. Buying, renting, scraping, harvesting, or exchanging lists is prohibited; a public email address or social follow is not blanket marketing consent. Contact creation alone proves neither consent nor delivery.
 - Prepared WhatsApp links and link clicks are workflow usage only. They are not leads, sent/delivered/read messages, bookings, customers, or revenue.
 - The 20 categories are curated operational starting points, not a proven market-size ranking or demand forecast. Any uplift claim needs a baseline and equivalent-period comparison.
+- A platform-attributed sale is a contractual credit classification under an accepted agreement, not proof of incrementality. New/existing/repeat, channel, window, campaign, collection, adjustment, and dispute rules determine billing eligibility independently of causal claims.
+- Success fees use eligible collected minor-unit revenue after explicit deductions. Pending/mismatched non-cash settlements and unconfirmed cash are not collected evidence. Existing statement lines never change; corrections appear as later credit or charge deltas.
+- Projected readiness fees and platform contribution are arithmetic from operator-entered revenue and cost assumptions. They are not customer, revenue, profit, or platform-viability forecasts.
+- Blocked conversion-feedback rows prove local payload preparation and deduplication only. No provider call, acceptance, delivery, or modelled conversion is claimed.
+- An experiment with inadequate counts or an uncontrolled design concludes `insufficient_data`. A completed controlled result applies to its recorded period/design and does not guarantee future uplift.
 
 ## Parity conclusion
 

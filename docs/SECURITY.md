@@ -47,6 +47,15 @@ Store creative objects in object storage, not the repository, database blobs, or
 
 Sedona accepts only country/region aggregates and administrative polygons. Reject coordinates, H3 cells, customer keys, IP addresses, and user-supplied geometry. Lead enrichment must use permitted business records and configured providers; provider cost belongs in the operating-cost ledger.
 
+## Commercial and revenue evidence
+
+- All nine revenue-assurance tables enable and force tenant RLS. Composite tenant foreign keys prevent linking another tenant's profile, agreement, campaign, enquiry, sale, settlement, assessment, or statement. Public demo and viewer/analyst roles are read-only.
+- Stable customer and enquiry references are internal pseudonymous identifiers, not permission to collect sensitive identity data. Store only the minimum evidence needed for qualification and reconciliation; do not place sensitive customer notes in statements, feedback, or audit metadata.
+- Accepted agreement terms and issued statement lines are immutable at database level. Adjustments are positive, deduplicated evidence records that trigger recalculation; operators must not rewrite financial history through direct SQL.
+- Success-fee calculations are deterministic application code, not AI output. Disputes exclude assessments from new statements until resolved. Statement status and audit history must be retained under the tenant's legal, tax, retention, and access policies.
+- Conversion feedback requires a privacy review and verified eligible assessment. Payloads are SHA-256-identified without raw customer references. Current rows are always `blocked`, `externalCallMade=false`, and `providerAccepted=false`; no network request occurs. Any future provider adapter requires a new consent, data-minimization, egress, idempotency, retention, and live-response review.
+- Experiment evidence supports only its declared design and period. Controlled-design confirmation and minimum sample constraints prevent an under-sampled or uncontrolled comparison from becoming a completed causal claim.
+
 ## Network and runtime
 
 Kubernetes workloads run as non-root with read-only root filesystems, dropped capabilities, no service-account token automount, explicit resource budgets, and default-deny ingress/egress. External HTTPS egress should be narrowed with an egress gateway or FQDN-aware policy.

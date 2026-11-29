@@ -13,6 +13,7 @@ import {
   FileCheck2,
   FolderKanban,
   Globe2,
+  Handshake,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -30,6 +31,7 @@ import { useWorkspace } from "./workspace-provider";
 const navigation = [
   { to: "/", label: "Executive ledger", icon: LayoutDashboard, end: true },
   { to: "/launchpad", label: "Market launchpad", icon: BookOpenCheck },
+  { to: "/revenue", label: "Revenue assurance", icon: Handshake },
   { to: "/campaigns", label: "Campaigns", icon: FolderKanban },
   { to: "/owners", label: "Owner returns", icon: UsersRound },
   { to: "/geography", label: "Geography", icon: Globe2 },

@@ -856,3 +856,231 @@ describe("market launchpad application integration", () => {
     await expect(appRouter.createCaller(context(owner)).launchpad.recordSale({ workspaceId: bootstrap.activeWorkspaceId, profileId: demo.profile!.id, saleReference: "DEMO-MUTATION", saleDate: "2026-11-01", amount: "10", paymentMethod: "cash", campaignId: null, description: "Must not persist" })).rejects.toMatchObject({ code: "FORBIDDEN" });
   }, 120_000);
 });
+
+
+describe("revenue assurance application integration", () => {
+  let revenueProfileId: number;
+  let agreementId: number;
+  let matchedSaleId: number;
+  let cashSaleId: number;
+  let pendingSaleId: number;
+  let existingSaleId: number;
+  let matchedEnquiryId: number;
+  let cashEnquiryId: number;
+  let matchedAssessmentId: number;
+  let cashAssessmentId: number;
+  let statementId: number;
+  let experimentId: number;
+  const agreementTerms = {
+    feeBasisPoints: 1000,
+    attributionWindowDays: 30,
+    eligibleChannels: ["google", "whatsapp", "website"] as Array<"google" | "whatsapp" | "website">,
+    repeatPurchasesEligible: false,
+    processingFeesReduceBase: true,
+    refundWindowDays: 0,
+    effectiveDate: "2026-01-01",
+    newCustomerDefinition: "A new customer has no completed sale in this profile before the attributed enquiry; unknown and existing customers are excluded.",
+    eligibleRevenueDefinition: "Eligible revenue means qualifying new-customer sales collected in full, less refunds, chargebacks, taxes, pass-through amounts and deductible processing fees.",
+    exclusions: "Existing customers, unknown customers, duplicates, out-of-window sales, ineligible channels, unpaid sales and mismatched settlements are excluded.",
+    invoiceTerms: "Statements are deliberately issued only after verified collection and the configured refund window; media spend remains separate and provider-paid.",
+    disputeProcedure: "Disputed assessments are excluded from new statements until resolved; issued lines remain immutable and corrections use explicit credit lines.",
+  };
+  const readyInput = {
+    contributionPerSale: "100.00",
+    monthlyCapacitySales: 100,
+    responseOwner: "Integration Response Owner",
+    responseHours: "Weekdays 08:00-18:00 Africa/Lagos",
+    expectedMonthlyEligibleRevenue: "1000000.00",
+    monthlyOperatingCost: "20000.00",
+    lawfulFulfilmentConfirmed: true,
+    accurateRecordsConfirmed: true,
+    mediaSpendSeparateConfirmed: true,
+  };
+  const enquiryInput = {
+    enquiryReference: "REV-ENQUIRY-MATCH",
+    customerReference: "REV-CUSTOMER-NEW",
+    sourceChannel: "google" as const,
+    enquiryDate: "2026-11-01",
+    customerClass: "new" as const,
+    permissionBasis: "customer_request" as const,
+    responseOwner: "Integration Response Owner",
+    qualificationNote: "Specific cleaning request with service location and budget confirmed",
+  };
+
+  it("versions agreements and rejects acceptance until customer and platform economics are ready", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    revenueProfileId = launchProfileIds.get("NG:cleaning")!;
+    const first = await caller.revenue.saveAgreement({ workspaceId, profileId: revenueProfileId, ...agreementTerms });
+    expect(first.agreement).toMatchObject({ version: 1, status: "draft", currency: "NGN", feeBasisPoints: 1000 });
+    agreementId = first.agreement.id;
+    await expect(caller.revenue.acceptAgreement({ workspaceId, profileId: revenueProfileId, agreementId, termsConfirmed: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    const uneconomic = await caller.revenue.saveReadiness({ workspaceId, profileId: revenueProfileId, ...readyInput, monthlyOperatingCost: "200000.00" });
+    expect(uneconomic.readiness.ready).toBe(false);
+    expect(uneconomic.readiness.missingRequirements.join(" ")).toContain("do not cover");
+    const ready = await caller.revenue.saveReadiness({ workspaceId, profileId: revenueProfileId, ...readyInput });
+    expect(ready.readiness).toMatchObject({ ready: true, projectedSuccessFeeMinor: 10_000_000, projectedPlatformContributionMinor: 8_000_000 });
+    const accepted = await caller.revenue.acceptAgreement({ workspaceId, profileId: revenueProfileId, agreementId, termsConfirmed: true });
+    expect(accepted.agreement).toMatchObject({ status: "accepted", acceptedBy: owner.id });
+    const second = await caller.revenue.saveAgreement({ workspaceId, profileId: revenueProfileId, ...agreementTerms, attributionWindowDays: 45 });
+    expect(second.agreement.version).toBe(2);
+    await caller.revenue.acceptAgreement({ workspaceId, profileId: revenueProfileId, agreementId: second.agreement.id, termsConfirmed: true });
+    agreementId = second.agreement.id;
+    const view = await caller.revenue.list({ workspaceId, countryCode: "NG", domainId: "cleaning" });
+    expect(view.agreements.map((row) => [row.version, row.status])).toEqual([[2, "accepted"], [1, "superseded"]]);
+    expect(view.summary).toMatchObject({ currency: "NGN", performanceGuaranteed: false, incrementalityProven: false });
+    await expect(appRouter.createCaller(context(outsider)).revenue.list({ workspaceId, countryCode: "NG", domainId: "cleaning" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(appRouter.createCaller(context(outsider)).revenue.saveReadiness({ workspaceId, profileId: revenueProfileId, ...readyInput })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  }, 30_000);
+
+  it("creates permissioned deduplicated enquiries and records their qualification and response state", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const created = await caller.revenue.createEnquiry({ workspaceId, profileId: revenueProfileId, campaignId, ...enquiryInput });
+    matchedEnquiryId = created.enquiry.id;
+    expect(created.reused).toBe(false);
+    expect(await caller.revenue.createEnquiry({ workspaceId, profileId: revenueProfileId, campaignId, ...enquiryInput })).toMatchObject({ reused: true });
+    await expect(caller.revenue.createEnquiry({ workspaceId, profileId: revenueProfileId, campaignId, ...enquiryInput, customerReference: "CHANGED" })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(caller.revenue.createEnquiry({ workspaceId, profileId: revenueProfileId, campaignId: null, ...enquiryInput, enquiryReference: "REV-INELIGIBLE-CHANNEL", sourceChannel: "tiktok" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller.revenue.createEnquiry({ workspaceId, profileId: revenueProfileId, ...enquiryInput, enquiryReference: "REV-UNKNOWN-CAMPAIGN", campaignId: 999999 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const updated = await caller.revenue.updateEnquiry({ workspaceId, profileId: revenueProfileId, enquiryId: matchedEnquiryId, stage: "won", customerClass: "new", qualificationNote: enquiryInput.qualificationNote, lostReason: "", responded: true });
+    expect(updated.enquiry).toMatchObject({ stage: "won", respondedAt: expect.any(Date) });
+    const cash = await caller.revenue.createEnquiry({ workspaceId, profileId: revenueProfileId, campaignId: null, ...enquiryInput, enquiryReference: "REV-ENQUIRY-CASH", customerReference: "REV-CUSTOMER-CASH", sourceChannel: "whatsapp" });
+    cashEnquiryId = cash.enquiry.id;
+    await caller.revenue.updateEnquiry({ workspaceId, profileId: revenueProfileId, enquiryId: cashEnquiryId, stage: "won", customerClass: "new", qualificationNote: enquiryInput.qualificationNote, lostReason: "", responded: true });
+  }, 30_000);
+
+  it("bills only verified matched collection and explicitly confirmed cash, never pending or mismatched sales", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const matchedSale = await caller.launchpad.recordSale({ workspaceId, profileId: revenueProfileId, saleReference: "REV-SALE-MATCH", saleDate: "2026-11-05", amount: "1000.00", paymentMethod: "transfer", paymentReference: "REV-PAY-MATCH", customerReference: "REV-CUSTOMER-NEW", campaignId, description: "Verified revenue assurance sale" });
+    matchedSaleId = matchedSale.id;
+    const pendingSale = await caller.launchpad.recordSale({ workspaceId, profileId: revenueProfileId, saleReference: "REV-SALE-PENDING", saleDate: "2026-11-05", amount: "400.00", paymentMethod: "transfer", paymentReference: "REV-PAY-PENDING", customerReference: "REV-CUSTOMER-PENDING", campaignId, description: "Uncollected sale" });
+    pendingSaleId = pendingSale.id;
+    const cashSale = await caller.launchpad.recordSale({ workspaceId, profileId: revenueProfileId, saleReference: "REV-SALE-CASH", saleDate: "2026-11-05", amount: "250.00", paymentMethod: "cash", paymentReference: "", customerReference: "REV-CUSTOMER-CASH", campaignId: null, description: "Cash collection requiring confirmation" });
+    cashSaleId = cashSale.id;
+    await caller.launchpad.importSettlements({ workspaceId, profileId: revenueProfileId, csv: `${launchSettlementsHeader}\nREV-SET-MATCH,2026-11-06,990,10,NGN,Bank,REV-PAY-MATCH` });
+    const eligible = await caller.revenue.assessSale({ workspaceId, profileId: revenueProfileId, saleId: matchedSaleId, enquiryId: matchedEnquiryId });
+    matchedAssessmentId = eligible.assessment.id;
+    expect(eligible.assessment).toMatchObject({ agreementId, state: "eligible", evidenceTier: "verified", grossMinor: 100_000, processingFeeMinor: 1_000, eligibleMinor: 99_000, feeMinor: 9_900 });
+    expect(eligible.assessment.explanation).toContain("Agreement v2");
+    const pendingEnquiry = await caller.revenue.createEnquiry({ workspaceId, profileId: revenueProfileId, campaignId, ...enquiryInput, enquiryReference: "REV-ENQUIRY-PENDING", customerReference: "REV-CUSTOMER-PENDING" });
+    await caller.revenue.updateEnquiry({ workspaceId, profileId: revenueProfileId, enquiryId: pendingEnquiry.enquiry.id, stage: "won", customerClass: "new", qualificationNote: enquiryInput.qualificationNote, lostReason: "", responded: true });
+    const pending = await caller.revenue.assessSale({ workspaceId, profileId: revenueProfileId, saleId: pendingSaleId, enquiryId: pendingEnquiry.enquiry.id });
+    expect(pending.assessment).toMatchObject({ state: "pending_evidence", evidenceTier: "partially_supported", eligibleMinor: 0, feeMinor: 0 });
+    expect(pending.assessment.reasonCodes).toContain("settlement_pending");
+    const cashPending = await caller.revenue.assessSale({ workspaceId, profileId: revenueProfileId, saleId: cashSaleId, enquiryId: cashEnquiryId, cashCollectionConfirmed: false });
+    cashAssessmentId = cashPending.assessment.id;
+    expect(cashPending.assessment).toMatchObject({ state: "pending_evidence", feeMinor: 0 });
+    expect(cashPending.assessment.reasonCodes).toContain("cash_collection_unconfirmed");
+    const cashEligible = await caller.revenue.assessSale({ workspaceId, profileId: revenueProfileId, saleId: cashSaleId, cashCollectionConfirmed: true });
+    expect(cashEligible.assessment).toMatchObject({ id: cashAssessmentId, enquiryId: cashEnquiryId, state: "eligible", eligibleMinor: 25_000, feeMinor: 2_500 });
+  }, 60_000);
+
+  it("excludes pre-existing, unknown, repeat and out-of-window customers without producing a fee", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    await caller.launchpad.recordSale({ workspaceId, profileId: revenueProfileId, saleReference: "REV-SALE-PRIOR", saleDate: "2026-10-01", amount: "50.00", paymentMethod: "cash", customerReference: "REV-CUSTOMER-EXISTING", campaignId: null, description: "Pre-existing relationship" });
+    const existingSale = await caller.launchpad.recordSale({ workspaceId, profileId: revenueProfileId, saleReference: "REV-SALE-EXISTING", saleDate: "2026-11-05", amount: "100.00", paymentMethod: "cash", customerReference: "REV-CUSTOMER-EXISTING", campaignId: null, description: "Excluded repeat" });
+    existingSaleId = existingSale.id;
+    const existingEnquiry = await caller.revenue.createEnquiry({ workspaceId, profileId: revenueProfileId, campaignId: null, ...enquiryInput, enquiryReference: "REV-ENQUIRY-EXISTING", customerReference: "REV-CUSTOMER-EXISTING", sourceChannel: "whatsapp" });
+    await caller.revenue.updateEnquiry({ workspaceId, profileId: revenueProfileId, enquiryId: existingEnquiry.enquiry.id, stage: "won", customerClass: "new", qualificationNote: enquiryInput.qualificationNote, lostReason: "", responded: true });
+    const excluded = await caller.revenue.assessSale({ workspaceId, profileId: revenueProfileId, saleId: existingSaleId, enquiryId: existingEnquiry.enquiry.id, cashCollectionConfirmed: true });
+    expect(excluded.assessment).toMatchObject({ state: "ineligible", customerClass: "existing", eligibleMinor: 0, feeMinor: 0 });
+    expect(excluded.assessment.reasonCodes).toContain("existing_customer");
+    const outsideSale = await caller.launchpad.recordSale({ workspaceId, profileId: revenueProfileId, saleReference: "REV-SALE-OUTSIDE", saleDate: "2026-11-05", amount: "75.00", paymentMethod: "cash", customerReference: "REV-CUSTOMER-OUTSIDE", campaignId: null, description: "Outside window" });
+    const outsideEnquiry = await caller.revenue.createEnquiry({ workspaceId, profileId: revenueProfileId, campaignId: null, ...enquiryInput, enquiryReference: "REV-ENQUIRY-OUTSIDE", customerReference: "REV-CUSTOMER-OUTSIDE", sourceChannel: "website", enquiryDate: "2026-09-01" });
+    await caller.revenue.updateEnquiry({ workspaceId, profileId: revenueProfileId, enquiryId: outsideEnquiry.enquiry.id, stage: "won", customerClass: "new", qualificationNote: enquiryInput.qualificationNote, lostReason: "", responded: true });
+    const outside = await caller.revenue.assessSale({ workspaceId, profileId: revenueProfileId, saleId: outsideSale.id, enquiryId: outsideEnquiry.enquiry.id, cashCollectionConfirmed: true });
+    expect(outside.assessment).toMatchObject({ state: "ineligible", feeMinor: 0 });
+    expect(outside.assessment.reasonCodes).toContain("outside_attribution_window");
+  }, 60_000);
+
+  it("issues explainable statements and immutable fee history without duplicate billing", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const issued = await caller.revenue.issueStatement({ workspaceId, profileId: revenueProfileId, statementReference: "REV-STATEMENT-1", periodStart: "2026-11-01", periodEnd: "2026-11-30", notes: "Integration success-fee statement" });
+    statementId = issued.statement.id;
+    expect(issued.statement).toMatchObject({ status: "issued", feeMinor: 12_400, eligibleMinor: 124_000, currency: "NGN" });
+    const view = await caller.revenue.list({ workspaceId, countryCode: "NG", domainId: "cleaning" });
+    const statement = view.statements.find((row) => row.id === statementId)!;
+    expect(statement.lines).toHaveLength(2);
+    expect(statement.lines.every((line) => line.explanation.includes("Agreement v2"))).toBe(true);
+    expect(view.assessments.find((row) => row.id === matchedAssessmentId)).toMatchObject({ chargedFeeMinor: 9_900, outstandingFeeDeltaMinor: 0 });
+    await expect(caller.revenue.issueStatement({ workspaceId, profileId: revenueProfileId, statementReference: "REV-STATEMENT-DUPLICATE", periodStart: "2026-11-01", periodEnd: "2026-11-30" })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+      const audits = await connection.getDb().select().from(auditLogs);
+      expect(audits.some((row) => row.action === "revenue.agreement_accepted")).toBe(true);
+      expect(audits.some((row) => row.action === "revenue.statement_issued" && row.entityId === String(statementId))).toBe(true);
+    });
+  }, 30_000);
+
+  it("recalculates refunds and chargebacks as deduplicated credit-line corrections", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const refunded = await caller.revenue.recordAdjustment({ workspaceId, profileId: revenueProfileId, assessmentId: matchedAssessmentId, type: "refund", amount: "100.00", externalReference: "REV-REFUND-1", occurredDate: "2026-11-10", note: "Customer refund received" });
+    expect(refunded.assessment).toMatchObject({ state: "eligible", adjustmentMinor: 10_000, eligibleMinor: 89_000, feeMinor: 8_900 });
+    expect(await caller.revenue.recordAdjustment({ workspaceId, profileId: revenueProfileId, assessmentId: matchedAssessmentId, type: "refund", amount: "100.00", externalReference: "REV-REFUND-1", occurredDate: "2026-11-10", note: "Customer refund received" })).toMatchObject({ reused: true });
+    await expect(caller.revenue.recordAdjustment({ workspaceId, profileId: revenueProfileId, assessmentId: matchedAssessmentId, type: "refund", amount: "101.00", externalReference: "REV-REFUND-1", occurredDate: "2026-11-10", note: "Changed refund" })).rejects.toMatchObject({ code: "CONFLICT" });
+    const credit = await caller.revenue.issueStatement({ workspaceId, profileId: revenueProfileId, statementReference: "REV-CREDIT-1", periodStart: "2026-11-01", periodEnd: "2026-11-30", notes: "Refund correction" });
+    expect(credit.statement).toMatchObject({ feeMinor: -1_000, eligibleMinor: -89_000 });
+    const chargeback = await caller.revenue.recordAdjustment({ workspaceId, profileId: revenueProfileId, assessmentId: matchedAssessmentId, type: "chargeback", amount: "50.00", externalReference: "REV-CHARGEBACK-1", occurredDate: "2026-11-11", note: "Provider chargeback evidence" });
+    expect(chargeback.assessment).toMatchObject({ adjustmentMinor: 15_000, eligibleMinor: 84_000, feeMinor: 8_400 });
+    const secondCredit = await caller.revenue.issueStatement({ workspaceId, profileId: revenueProfileId, statementReference: "REV-CREDIT-2", periodStart: "2026-11-01", periodEnd: "2026-11-30" });
+    expect(secondCredit.statement.feeMinor).toBe(-500);
+    const view = await caller.revenue.list({ workspaceId, countryCode: "NG", domainId: "cleaning" });
+    expect(view.summary.issuedFeesMinor).toBe(10_900);
+    expect(view.assessments.find((row) => row.id === matchedAssessmentId)).toMatchObject({ chargedFeeMinor: 9_900, creditedFeeMinor: 1_500, outstandingFeeDeltaMinor: 0, adjustmentMinor: 15_000 });
+  }, 30_000);
+
+  it("excludes disputed amounts, resolves them through recalculation and supports statement disputes", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const disputed = await caller.revenue.disputeAssessment({ workspaceId, profileId: revenueProfileId, assessmentId: matchedAssessmentId, reason: "Tenant requests review of the refund evidence" });
+    expect(disputed.assessment).toMatchObject({ state: "disputed", disputedBy: owner.id });
+    await expect(caller.revenue.issueStatement({ workspaceId, profileId: revenueProfileId, statementReference: "REV-DISPUTED-NOT-ISSUED", periodStart: "2026-11-01", periodEnd: "2026-11-30" })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    const resolved = await caller.revenue.resolveAssessment({ workspaceId, profileId: revenueProfileId, assessmentId: matchedAssessmentId });
+    expect(resolved.assessment).toMatchObject({ state: "eligible", disputeReason: "", feeMinor: 8_400 });
+    const statementDispute = await caller.revenue.setStatementStatus({ workspaceId, profileId: revenueProfileId, statementId, status: "disputed", reason: "Customer requests a line-item review" });
+    expect(statementDispute.statement.status).toBe("disputed");
+    expect((await caller.revenue.setStatementStatus({ workspaceId, profileId: revenueProfileId, statementId, status: "issued", reason: "Review completed without changing immutable lines" })).statement.status).toBe("issued");
+  }, 30_000);
+
+  it("deduplicates privacy-reviewed feedback with zero provider calls or acceptance claims", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const input = { workspaceId, profileId: revenueProfileId, assessmentId: matchedAssessmentId, provider: "google_ads" as const, conversionName: "eligible_collected_sale", idempotencyKey: "revenue-feedback-key-0001", privacyReviewConfirmed: true as const };
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const prepared = await caller.revenue.prepareFeedback(input);
+      expect(prepared).toMatchObject({ reused: false, externalCallMade: false, providerAccepted: false });
+      expect(prepared.feedback).toMatchObject({ status: "blocked", externalCallMade: false, providerAccepted: false });
+      expect(prepared.feedback.payloadHash).toMatch(/^[0-9a-f]{64}$/);
+      expect(await caller.revenue.prepareFeedback(input)).toMatchObject({ reused: true, externalCallMade: false, providerAccepted: false });
+      expect(await caller.revenue.prepareFeedback({ ...input, idempotencyKey: "revenue-feedback-key-0002" })).toMatchObject({ reused: true });
+      await expect(caller.revenue.prepareFeedback({ ...input, conversionName: "changed_conversion" })).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(caller.revenue.prepareFeedback({ ...input, assessmentId: cashAssessmentId, idempotencyKey: "revenue-feedback-key-0003", provider: "tiktok_ads" })).resolves.toMatchObject({ reused: false, externalCallMade: false });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 30_000);
+
+  it("records controlled experiments and returns insufficient data for inadequate evidence", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const created = await caller.revenue.createExperiment({
+      workspaceId, profileId: revenueProfileId, name: "Search landing page controlled comparison",
+      hypothesis: "A service-specific page may increase qualified completed sales relative to the generic page.",
+      baselineDescription: "Existing generic service page during the defined comparison period",
+      comparisonDescription: "Service-specific page with equivalent traffic allocation and staffing",
+      startDate: "2026-11-01", endDate: "2026-11-30",
+      stoppingRule: "Stop after at least twenty permissioned enquiries in each group without changing the rule mid-test.",
+      minimumEnquiriesPerGroup: 20,
+    });
+    experimentId = created.experiment.id;
+    const insufficient = await caller.revenue.evaluateExperiment({ workspaceId, profileId: revenueProfileId, experimentId, baselineEnquiries: 5, comparisonEnquiries: 4, baselineSales: 1, comparisonSales: 2, controlledDesignConfirmed: true, proposedConclusion: "supports_hypothesis", resultNote: "Initial observations are below the declared stopping rule." });
+    expect(insufficient.experiment).toMatchObject({ status: "insufficient_data", conclusion: "insufficient_data", baselineConversionRate: 0.2, comparisonConversionRate: 0.5 });
+    expect(insufficient.experiment.resultNote).toContain("no incremental-impact conclusion");
+    const uncontrolled = await caller.revenue.evaluateExperiment({ workspaceId, profileId: revenueProfileId, experimentId, baselineEnquiries: 20, comparisonEnquiries: 20, baselineSales: 2, comparisonSales: 4, controlledDesignConfirmed: false, proposedConclusion: "supports_hypothesis", resultNote: "Traffic allocation was not controlled as declared." });
+    expect(uncontrolled.experiment).toMatchObject({ status: "insufficient_data", conclusion: "insufficient_data" });
+    const complete = await caller.revenue.evaluateExperiment({ workspaceId, profileId: revenueProfileId, experimentId, baselineEnquiries: 20, comparisonEnquiries: 20, baselineSales: 2, comparisonSales: 4, controlledDesignConfirmed: true, proposedConclusion: "supports_hypothesis", resultNote: "The declared allocation and stopping rule were followed in this test." });
+    expect(complete.experiment).toMatchObject({ status: "completed", conclusion: "supports_hypothesis", baselineConversionRate: 0.1, comparisonConversionRate: 0.2 });
+    expect(complete.experiment.resultNote).toContain("not a guarantee");
+    const view = await caller.revenue.list({ workspaceId, countryCode: "NG", domainId: "cleaning" });
+    expect(view.external).toEqual({ conversionFeedbackSent: false, providerAcceptanceClaimed: false, livePaymentSync: false, performanceGuaranteed: false, incrementalityProven: false });
+    expect(view.summary).toMatchObject({ pendingAssessmentCount: 1, ineligibleCount: 2, adjustmentMinor: 15_000, newCustomerEnquiries: 5, wonEnquiries: 5 });
+  }, 30_000);
+});

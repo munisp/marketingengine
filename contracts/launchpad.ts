@@ -79,6 +79,7 @@ export type LaunchpadSaleView = {
   currency: string;
   paymentMethod: PaymentMethod;
   paymentReference: string | null;
+  customerReference: string;
   campaignId: number | null;
   source: "manual" | "csv" | "seed";
   settlementStatus: SettlementStatus;

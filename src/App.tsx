@@ -12,6 +12,7 @@ const Video = lazy(() => import("@/pages/Video"));
 const Growth = lazy(() => import("@/pages/Growth"));
 const Decisions = lazy(() => import("@/pages/Decisions"));
 const Launchpad = lazy(() => import("@/pages/Launchpad"));
+const Revenue = lazy(() => import("@/pages/Revenue"));
 const Approvals = lazy(() => import("@/pages/Approvals"));
 const Data = lazy(() => import("@/pages/Data"));
 const Dashboards = lazy(() => import("@/pages/Dashboards"));
@@ -28,6 +29,7 @@ export default function App() {
         <Route element={<AppShell />}>
           <Route index element={<Overview />} />
           <Route path="launchpad" element={<Launchpad />} />
+          <Route path="revenue" element={<Revenue />} />
           <Route path="campaigns" element={<Campaigns />} />
           <Route path="owners" element={<Owners />} />
           <Route path="geography" element={<Geography />} />

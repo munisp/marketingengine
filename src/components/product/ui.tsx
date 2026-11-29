@@ -36,11 +36,11 @@ export function PageTitle({ eyebrow, title, description, actions }: { eyebrow: s
 }
 
 export function StatusBadge({ value }: { value: string }) {
-  const tone = ["active", "approved", "completed", "connected", "posted", "published", "cleared"].includes(value)
+  const tone = ["active", "approved", "completed", "connected", "posted", "published", "cleared", "eligible", "verified", "ready", "paid"].includes(value)
     ? "good"
-    : ["failed", "rejected", "error", "restricted"].includes(value)
+    : ["failed", "rejected", "error", "restricted", "ineligible", "disputed"].includes(value)
       ? "bad"
-      : ["blocked", "action_required", "pending", "waiting_review", "in_review", "paused"].includes(value)
+      : ["blocked", "action_required", "pending", "pending_evidence", "partially_supported", "insufficient", "insufficient_data", "waiting_review", "in_review", "paused"].includes(value)
         ? "warn"
         : "neutral";
   return <span className={`status status-${tone}`}><span aria-hidden="true" />{value.replaceAll("_", " ")}</span>;

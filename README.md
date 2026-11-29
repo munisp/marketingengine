@@ -29,6 +29,8 @@ This repository is an implementation candidate, not a claim that every external 
 - Draft-only Google, Meta, TikTok, and LinkedIn advertising plans with objective, offer, targeting, creative, timing, response capacity, destination, budget, duration, and contribution assumptions. Exact planned-spend and break-even arithmetic is planning assistance—not a performance forecast—and saving never connects an account, creates an advert, or spends money.
 - Permission-based mailing-list growth through customers, genuine enquirers, events, partnerships, referrals, and useful sign-up offers; buying, renting, scraping, harvesting, and exchanging lists are expressly prohibited.
 - Locally prepared, user-reviewed WhatsApp deep links and click records only—no automatic message, delivery, read, booking, or customer claim. Lite mode reduces returned rows and visual content without changing full-period totals.
+- `/revenue` implements the no-upfront-fee commercial model: immutable accepted agreement versions, eligible-channel and attribution-window rules, new/existing/repeat-customer evidence, readiness and unit-economics gates, enquiry-to-sale-to-settlement assessment, deterministic minor-unit success fees, refund/chargeback/tax/pass-through adjustments, disputes, immutable statements and credit lines, and line-level invoice explanations.
+- Conversion feedback is privacy-reviewed, payload-hashed, and deduplicated but deliberately `blocked`: this release makes no provider request and never sets external-call or provider-acceptance evidence. Controlled experiment records distinguish contractual attribution from incrementality and return `insufficient_data` when the declared design or sample is inadequate.
 - Dashboard builder, saved structured queries, tokenized embeds, scheduled internal jobs, and scoped API tokens.
 - Go TigerBeetle/Mojaloop ledger bridge, Rust DataFusion/Parquet query service, and Python Temporal/Flink/Spark/Ray/Sedona workers.
 - PostgreSQL migrations with forced RLS, composite tenant foreign keys, coarse-geo restrictions, and allocator-only Kubecost quarantine.
@@ -37,6 +39,27 @@ This repository is an implementation candidate, not a claim that every external 
 - Responsive PWA interface with route-level code splitting.
 
 See [Feature traceability](docs/TRACEABILITY.md) for video/Graphed coverage and explicit provider boundaries.
+
+## Commercial promise and success-fee model
+
+Marketing Engine helps suitable small businesses organize guided, measurable customer acquisition. **There is no upfront platform fee.** The agreed success fee applies only to eligible, platform-attributed revenue that the business actually collects. Results vary; customers, revenue, profit, uplift, and incrementality are not guaranteed.
+
+Each accepted commercial agreement fixes the percentage, eligible source channels, inclusive attribution window, refund waiting period, repeat-purchase treatment, processing-fee treatment, exclusions, media-spend separation, and dispute terms. Accepted terms cannot be edited; a new draft supersedes the old version only when deliberately accepted. Recalculation retains the agreement version originally used by an assessment.
+
+```text
+Eligible collected revenue
+  = qualifying new-customer payments received
+  − refunds − chargebacks − taxes − excluded pass-through charges
+  − processing fees only when the signed agreement deducts them
+
+Success fee = eligible collected revenue × agreed basis points / 10,000
+```
+
+All money uses non-negative integer minor units. Fee calculation rounds half-up deterministically. The evidence chain is accepted agreement → permissioned enquiry → qualified/won opportunity → completed sale → collected payment → deterministic settlement reconciliation → adjustments → statement. Campaign linkage alone is not billing eligibility or causality. Unknown/existing customers, pre-enquiry customers, disallowed repeats, out-of-window sales, ineligible channels, pending or mismatched non-cash settlements, unconfirmed cash, and disputed assessments do not enter new charges.
+
+Assessment and statement issuance are separate actions. Issued lines are immutable at database level. Later adjustments recalculate the current assessment and create a charge or positive-magnitude credit line for only the remaining delta; existing documents are never rewritten. Statements wait for the agreement's refund window. Credit-only statements can have a negative net total while assessed fees remain non-negative.
+
+Readiness requires lawful fulfilment, accurate records, separate media spend, a response owner and staffed hours, capacity, customer contribution, expected eligible revenue, and platform operating-cost assumptions. Acceptance is blocked when entered economics do not cover entered service costs. These are planning assumptions, not forecasts. See [Architecture](docs/ARCHITECTURE.md), [Deployment](docs/DEPLOYMENT.md), and [Verification](docs/VERIFICATION.md) for implementation and acceptance boundaries.
 
 ## Architecture
 
@@ -87,7 +110,7 @@ Responsibilities and fact contracts are detailed in [Architecture](docs/ARCHITEC
 | `src/` | React product interface and PWA |
 | `api/` | Hono/tRPC application, analytics, ingestion, identity, approvals, storage |
 | `contracts/` | Shared connector, workflow, warehouse, and CSV contracts |
-| `db/` | The 36-table PostgreSQL/Drizzle application schema |
+| `db/` | The 45-table PostgreSQL/Drizzle application schema |
 | `deploy/postgres/` | PostgreSQL migrations, RLS, identity functions, and runtime grants |
 | `deploy/events/` | Versioned Kafka JSON Schema |
 | `deploy/clickhouse/` | Analytical tables |
@@ -133,17 +156,18 @@ pytest
 
 Current local results:
 
-- 79 application tests pass across twelve files, including 23 PostgreSQL application integration tests and ten launchpad contract tests. All 20 country/category profiles activate through the real tenant-bound router; relevant-guide recommendations, namespaced progress, NGN/EUR draft plans, exact planning arithmetic, NGN/EUR isolation, idempotent imports, exact reconciliation, WhatsApp boundaries, lite totals, and read-only demo enforcement are covered.
+- 93 application tests pass across thirteen files, including 32 PostgreSQL application integration tests, five revenue-assurance contract tests, and ten launchpad contract tests. All 20 country/category profiles activate through the real tenant-bound router; revenue tests cover immutable commercial versions, readiness economics, enquiries, new/existing/repeat exclusions, matched and cash collection, deterministic fees, statements, credit corrections, disputes, blocked feedback, experiments, and tenant isolation.
 - 10 Python analytics/workflow tests pass; Python source compilation and Temporal workflow/worker/schedule imports succeed.
-- Ten PostgreSQL migrations apply; 51 database checks pass against 36 tables with RLS enabled and forced.
+- Eleven PostgreSQL migrations apply; 66 database checks pass against 45 tables with RLS enabled and forced.
 - Go and Rust checks were not rerun in this environment because their local toolchains are unavailable. Repository CI still runs `go test -mod=readonly ./...` and `cargo test --locked`; committed lockfiles remain present.
 - Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles.
 - Production browser acceptance covers all 16 application/login routes at desktop and mobile widths with zero horizontal overflow and zero console, page, HTTP, or asset errors. Guided-growth acceptance exercises relevant NGN and EUR guide stacks, persistent namespaced checklist state, exact NGN 703.50 and EUR 125.00 draft arithmetic, saved drafts after reload, mobile disclosures after deliberate rendering waits, lite mode, and public-demo read-only controls. Earlier launchpad acceptance also exercises all 20 playbooks, sales/settlement imports, reconciliation exceptions, an intercepted `wa.me` click, and printing.
+- The revenue release adds 32 current route/viewport smoke checks across the 16 shell routes at 1280px and 390px, with no page-level errors or horizontal overflow. All six revenue tabs render against the isolated production runtime; the public demo remains read-only; no external conversion-feedback request is made.
 - The seeded SEO ledger reconciles exactly to $1,929.60 warehouse revenue, $180 content cost, $1,749.60 net contribution, and 972.0% ROI in both the API and browser KPI cards; zero-cost ROI remains unavailable.
-- Application lint, TypeScript, and production build pass; the launchpad is emitted as a lazy-loaded production chunk.
+- Application lint, TypeScript, and production build pass; the launchpad and revenue workspace are emitted as separate lazy-loaded production chunks.
 - The production dependency audit reports zero known vulnerabilities. The full audit reports 13 development-only transitive advisories (12 moderate, one high) in nested development tooling; no production dependency is affected. The source/configuration credential scan reports no high-confidence embedded credentials.
 
-Heavy cluster execution, clean-runner CI, target-server PostgreSQL roles, real object storage, live Kimi/provider integrations, and real payment-provider/WhatsApp delivery require separate environment verification. Launchpad payment rows are imported evidence, not live provider synchronization; WhatsApp links are prepared locally, not sent by the platform.
+Heavy cluster execution, clean-runner CI, target-server PostgreSQL roles, real object storage, live Kimi/provider integrations, and real payment-provider/WhatsApp delivery require separate environment verification. Launchpad payment rows are imported evidence, not live provider synchronization; WhatsApp links are prepared locally, not sent by the platform. Commercial agreement text is operational product logic, not jurisdiction-specific legal or tax advice; each tenant must obtain appropriate review. No conversion-delivery provider is integrated in this release.
 
 ## Production identity
 
@@ -153,11 +177,11 @@ For self-hosted SSO, build the browser bundle with `VITE_AUTH_MODE=keycloak` and
 
 ## Persistence boundary
 
-PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 36-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
+PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 45-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
 
 `api/queries/connection.ts` binds each public or authenticated tRPC call to a system or tenant transaction on one pooled connection. Tenant operations use parameterized transaction-local RLS context, nested onboarding uses savepoints, and failures roll back. System transactions do not bypass RLS; only narrowly scoped identity, onboarding, published-dashboard, and API-token discovery functions use `SECURITY DEFINER`. `deploy/postgres/runtime-grants.sql` grants the restricted runtime role its required table, sequence, and function access.
 
-Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Twenty-three application integration tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, SEO/video/outbound governance, provider provenance, single-claim approval execution, all seven mocked TypeSafe decision workflows, pre-provider suppression, deterministic quotes, human overrides, decision idempotency, and the launchpad's country/category, guided-growth, draft-plan, sales, settlement, handoff, and lite-mode behavior through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
+Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Thirty-two application integration tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, SEO/video/outbound governance, provider provenance, single-claim approval execution, all seven mocked TypeSafe decision workflows, pre-provider suppression, deterministic quotes, human overrides, decision idempotency, launchpad behavior, and the complete revenue-assurance workflow through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
 
 Each activated launchpad profile owns a separate currency-specific ledger. Nigerian profiles use NGN kobo and Portuguese profiles use EUR cents; no FX conversion occurs. Offline sales never write to the existing `revenueEvents` analytics facts, preventing silent currency mixing or double counting. Sales/settlement totals use the selected reporting period, while checklist and handoff counts are explicitly all-time. Draft advertising plans live in the tenant-owned profile's `growth_plans` JSON object under the same forced-RLS policy; core setup and namespaced external-account progress remain separate.
 
@@ -178,6 +202,10 @@ Creative files belong in object storage. The application persists object keys, n
 - Campaign-linked launchpad sales are an attribution label, not incrementality. Launchpad return ratio/ROAS is unavailable because costs and sales may have unlike currencies or measurement bases.
 - Saving an advertising draft makes no provider request and does not connect an account, create a campaign, authorize payment, spend money, or generate customers. Planned spend and break-even sales use only the operator's budget, duration, and contribution assumptions; they are not forecasts or provider quotations.
 - Mailing-list setup requires a documented source and permission basis. Bought, rented, scraped, harvested, or exchanged lists are prohibited; a contact record, public address, or social follow does not prove consent or message delivery.
+- Revenue eligibility is contractual attribution, not proof of incrementality. Only collected, verified, eligible new-customer revenue under an accepted immutable agreement can be charged. Pending, mismatched, unconfirmed-cash, repeat, existing-customer, out-of-window, ineligible-channel, and disputed amounts are excluded from new statements.
+- Recording an adjustment does not alter issued statement lines. Recalculation and deliberate credit/charge issuance preserve the audit trail and prevent duplicate billing.
+- Preparing conversion feedback performs no provider call, stores no raw customer reference in the payload, and records `externalCallMade: false`, `providerAccepted: false`, and `status: "blocked"`. Deduplication prevents duplicate local preparation; it does not imply provider delivery.
+- Experiment completion requires controlled-design confirmation and the persisted minimum sample. Otherwise the outcome is `insufficient_data`; a completed test is period/design-specific and never a guarantee.
 - Unlabeled Kubecost allocations are quarantined, not discarded or guessed into a tenant.
 
 ## Documentation
