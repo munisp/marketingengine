@@ -11,6 +11,7 @@ import { log } from "./lib/logger";
 import { handleClientLog } from "./lib/clientlog";
 import { REQUEST_ID_HEADER, runWithRequestId } from "./lib/requestcontext";
 import { ingestionRoutes } from "./routes/ingestion";
+import { seoSchedulerRoutes } from "./routes/seo-scheduler";
 import { getPostgresPool } from "./queries/connection";
 
 const app = new Hono<{ Bindings: HttpBindings }>();
@@ -72,6 +73,7 @@ app.get("/readyz", async (c) => {
   }
 });
 app.route("/api/ingest", ingestionRoutes);
+app.route("/api/internal/seo", seoSchedulerRoutes);
 app.use("/api/trpc/*", async (c) => {
   return fetchRequestHandler({
     endpoint: "/api/trpc",

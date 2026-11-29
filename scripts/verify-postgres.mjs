@@ -367,8 +367,56 @@ try {
     SET baseline_enquiries = 0, baseline_sales = 1 WHERE id = 910408`));
   results.push("revenue agreements, evidence, money, immutable statements, feedback and experiment constraints");
 
+  await expectRejection("SEO sites require explicit crawl authorization", () => db.query(`INSERT INTO seo_sites
+    (workspace_id, name, base_url, authorization_confirmed, created_by)
+    VALUES (101, 'Unauthorized site', 'https://example.com', false, 1)`));
+  await db.query(`INSERT INTO scheduled_jobs
+    (id, workspace_id, created_by, name, kind, frequency, next_run_at, config)
+    VALUES (9201, 101, 1, 'Scheduled SEO audit', 'seo_audit', 'daily', now(), '{"siteId":9202}')`);
+  await db.query(`INSERT INTO seo_sites
+    (id, workspace_id, name, base_url, authorization_confirmed, max_pages, schedule_job_id, created_by)
+    VALUES (9202, 101, 'Authorized site', 'https://example.com', true, 20, 9201, 1)`);
+  await db.query(`INSERT INTO seo_projects
+    (id, workspace_id, owner_id, created_by, reviewed_by, title, target_query, target_page, audience, status, draft)
+    VALUES (9205, 101, 1, 1, 3, 'Reviewed SQL deployment', 'example service', 'https://example.com/service', 'Service buyers', 'published', 'A reviewed draft with sufficient factual content for deployment testing.')`);
+  const claimed = await db.query("SELECT * FROM claim_due_seo_audits()");
+  assert.equal(claimed.rows.length, 1);
+  assert.equal(Number(claimed.rows[0].site_id), 9202);
+  assert.equal((await db.query("SELECT * FROM claim_due_seo_audits()")).rows.length, 0);
+  results.push("scheduled SEO claims advance once and do not duplicate");
+  await db.query(`INSERT INTO seo_crawl_runs
+    (id, workspace_id, site_id, trigger_type, status, max_pages, created_by)
+    VALUES (9203, 101, 9202, 'manual', 'running', 20, 1)`);
+  await expectRejection("failed SEO runs require error evidence", () => db.query(`UPDATE seo_crawl_runs
+    SET status = 'failed', completed_at = now(), error = '' WHERE id = 9203`));
+  await db.query(`INSERT INTO seo_evidence
+    (id, workspace_id, site_id, kind, source, source_reference, observed_at, external_call_made, payload, imported_by)
+    VALUES (9204, 101, 9202, 'backlink', 'csv', 'sql-backlink-1', now(), false, '{"sourceUrl":"https://news.example.org/story"}', 1)`);
+  await expectRejection("SEO evidence references are idempotent", () => db.query(`INSERT INTO seo_evidence
+    (workspace_id, site_id, kind, source, source_reference, observed_at, external_call_made, payload, imported_by)
+    VALUES (101, 9202, 'backlink', 'csv', 'sql-backlink-1', now(), false, '{}', 1)`));
+  await expectRejection("CMS deployments reject same-person review", () => db.query(`INSERT INTO seo_deployments
+    (workspace_id, site_id, project_id, provider, status, idempotency_key, requested_by, reviewed_by)
+    VALUES (101, 9202, 9205, 'wordpress', 'draft', 'sql-seo-deploy-1', 1, 1)`));
+  await expectRejection("verified CMS deployments require verification evidence", () => db.query(`INSERT INTO seo_deployments
+    (workspace_id, site_id, project_id, provider, status, idempotency_key, requested_by, reviewed_by,
+     external_id, target_url, submitted_at, published_at, verified_at)
+    VALUES (101, 9202, 9205, 'wordpress', 'verified', 'sql-seo-deploy-2', 1, 3, '1', 'https://example.com/page', now(), now(), now())`));
+  results.push("advanced SEO authorization, evidence, scheduling and deployment constraints");
+
   await db.query("SELECT set_config('app.workspace_id', '202', false)");
   const revenueTables = ["commercial_agreements", "revenue_readiness", "revenue_enquiries", "revenue_assessments", "revenue_adjustments", "revenue_statements", "revenue_statement_lines", "conversion_feedback", "revenue_experiments"];
+  const advancedSeoTables = ["seo_sites", "seo_crawl_runs", "seo_crawl_pages", "seo_issues", "seo_evidence", "seo_deployments", "seo_recommendations"];
+  for (const table of advancedSeoTables) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one rows`);
+  }
+  await expectRejection("advanced SEO cross-tenant INSERT blocked", () => db.query(`INSERT INTO seo_evidence
+    (workspace_id, site_id, kind, source, source_reference, observed_at, payload)
+    VALUES (101, 9202, 'review', 'csv', 'cross-tenant-review', now(), '{}')`));
+  const crossTenantSeoUpdate = await db.query("UPDATE seo_crawl_runs SET status = 'failed', error = 'invalid', completed_at = now() WHERE id = 9203");
+  assert.equal(crossTenantSeoUpdate.rowCount, 0);
+  results.push("all seven advanced-SEO tables enforce tenant reads and writes");
   for (const table of revenueTables) {
     const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
     assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one rows`);
@@ -389,12 +437,12 @@ try {
 
   const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
     WHERE schemaname = 'public' ORDER BY tablename`);
-  assert.equal(tables.rows.length, 45);
+  assert.equal(tables.rows.length, 52);
   assert.ok(tables.rows.every((table) => table.rowsecurity));
   const forced = await db.query(`SELECT relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relforcerowsecurity`);
   assert.deepEqual(forced.rows, []);
-  results.push("45 tables with RLS enabled and forced");
+  results.push("52 tables with RLS enabled and forced");
 
   console.log(`PostgreSQL verification passed (${results.length} checks)`);
   for (const result of results) console.log(`  ✓ ${result}`);

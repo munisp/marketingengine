@@ -44,6 +44,19 @@ class MarketingActivities:
             await self._repository.close()
 
     @activity.defn
+    async def run_due_seo_audits(self) -> dict:
+        """Trigger the authenticated application route; tenant RLS remains in the API."""
+        base_url = os.environ["SEO_API_INTERNAL_URL"].rstrip("/")
+        token = os.environ["SEO_INTERNAL_TOKEN"]
+        async with httpx.AsyncClient(timeout=httpx.Timeout(300)) as client:
+            response = await client.post(
+                f"{base_url}/api/internal/seo/run-due",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            response.raise_for_status()
+            return response.json()
+
+    @activity.defn
     async def fetch_kubecost_allocations(self, cost_date: str) -> dict:
         day = date.fromisoformat(cost_date)
         following = day + timedelta(days=1)
@@ -115,3 +128,16 @@ class KubecostAllocationWorkflow:
 
 def yesterday_utc() -> str:
     return (datetime.now(timezone.utc).date() - timedelta(days=1)).isoformat()
+
+
+@workflow.defn(name="seo-scheduled-audits")
+class SeoScheduledAuditsWorkflow:
+    @workflow.run
+    async def run(self) -> dict:
+        return await workflow.execute_activity_method(
+            MarketingActivities.run_due_seo_audits,
+            start_to_close_timeout=timedelta(minutes=6),
+            # The database claim advances next_run_at before crawling. A retry may
+            # resume remaining work on a later schedule, never duplicate a claim.
+            retry_policy=RetryPolicy(maximum_attempts=1),
+        )

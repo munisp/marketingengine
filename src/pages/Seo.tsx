@@ -5,8 +5,9 @@ import { trpc } from "@/providers/trpc";
 import { useWorkspace } from "@/components/product/workspace-provider";
 import { ActionButton, EmptyState, ErrorState, Field, LoadingState, Modal, Notice, PageTitle, Panel, StatusBadge } from "@/components/product/ui";
 import { money, number, percent } from "@/lib/format";
+import { AdvancedSeo } from "@/components/product/advanced-seo";
 
-type Tab = "opportunities" | "content" | "returns";
+type Tab = "opportunities" | "content" | "returns" | "advanced";
 type Intent = "informational" | "commercial" | "transactional" | "navigational";
 
 function csvLine(value: string) {
@@ -119,7 +120,7 @@ export default function Seo() {
         <div className="metric"><span>Content cost</span><strong>{money(data.totals.cost, "USD", true)}</strong><small>{money(data.totals.netContribution, "USD", true)} net contribution</small></div>
         <div className="metric metric-emphasis"><span>Content ROI</span><strong>{percent(data.totals.roi)}</strong><small>(Revenue − cost) / cost</small></div>
       </div>
-      <div className="tab-list" role="tablist" aria-label="SEO workspace views">{(["opportunities", "content", "returns"] as Tab[]).map((value) => <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? "tab-active" : ""} onClick={() => setTab(value)}>{value === "opportunities" ? `Query opportunities (${data.opportunities.length})` : value === "content" ? `Content projects (${data.projects.length})` : "Returns & imports"}</button>)}</div>
+      <div className="tab-list" role="tablist" aria-label="SEO workspace views">{(["opportunities", "content", "returns", "advanced"] as Tab[]).map((value) => <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? "tab-active" : ""} onClick={() => setTab(value)}>{value === "opportunities" ? `Query opportunities (${data.opportunities.length})` : value === "content" ? `Content projects (${data.projects.length})` : value === "returns" ? "Returns & imports" : "Advanced SEO"}</button>)}</div>
 
       {tab === "opportunities" ? <Panel>
         <div className="panel-heading"><div><span className="eyebrow">Transparent prioritization</span><h2>Query and page opportunities</h2></div><Field label="Filter archive"><div className="input-with-icon"><Search className="size-4" /><input value={queryFilter} onChange={(event) => setQueryFilter(event.target.value)} placeholder="Query or page" /></div></Field></div>
@@ -141,6 +142,7 @@ export default function Seo() {
       <Modal open={costOpen} onClose={() => setCostOpen(false)} title="Record content cost" description="An external event ID makes repeated imports idempotent. Cost is included in content ROI."><form className="form-stack" onSubmit={(event) => { event.preventDefault(); if (workspaceId && selectedId) recordCost.mutate({ workspaceId, projectId: selectedId, date: costDate, provider: costProvider, category: costCategory, amount: Number(costAmount), externalEventId: costEvent }); }}><Field label="Project"><select required value={selectedId ?? ""} onChange={(event) => setSelectedId(Number(event.target.value))}><option value="" disabled>Select project</option>{data.projects.map(({ project }) => <option key={project.id} value={project.id}>{project.title}</option>)}</select></Field><div className="form-two"><Field label="Cost date"><input required type="date" value={costDate} onChange={(event) => setCostDate(event.target.value)} /></Field><Field label="Amount (USD)"><input required type="number" min="0" step="0.01" value={costAmount} onChange={(event) => setCostAmount(event.target.value)} /></Field></div><Field label="Provider"><input required value={costProvider} onChange={(event) => setCostProvider(event.target.value)} /></Field><Field label="Category"><select value={costCategory} onChange={(event) => setCostCategory(event.target.value as typeof costCategory)}>{["content", "ai_tool", "research", "distribution", "creator"].map((value) => <option key={value}>{value}</option>)}</select></Field><Field label="External event ID" hint="Use a stable invoice, payroll or provider event identifier."><input required minLength={3} value={costEvent} onChange={(event) => setCostEvent(event.target.value)} placeholder="invoice-2026-001" /></Field><div className="modal-actions"><ActionButton type="button" variant="ghost" onClick={() => setCostOpen(false)}>Cancel</ActionButton><ActionButton type="submit" loading={recordCost.isPending} disabled={!selectedId}>Record cost</ActionButton></div></form></Modal>
 
       <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Import warehouse SEO outcomes" description="CSV columns: date,page,conversions,revenue. One row per date and landing page; values must be nonnegative." wide><form className="form-stack" onSubmit={importOutcomes}><Field label="Outcome CSV" hint="Up to 5,000 rows. Quote page URLs containing commas. Existing warehouse rows for the same date and page are updated."><textarea required rows={12} value={outcomesCsv} onChange={(event) => setOutcomesCsv(event.target.value)} /></Field><div className="modal-actions"><ActionButton type="button" variant="ghost" onClick={() => setImportOpen(false)}>Cancel</ActionButton><ActionButton type="submit" loading={recordOutcomes.isPending}>Validate and import</ActionButton></div></form></Modal>
+      {tab === "advanced" ? <AdvancedSeo /> : null}
     </div>
   );
 }

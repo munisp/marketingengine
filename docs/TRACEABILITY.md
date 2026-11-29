@@ -61,12 +61,28 @@ All decision runs are tenant-isolated and idempotent. No policy offers autonomou
 | AI video editor | Explicit source asset, configured motion-edit task, status refresh, and object-key output workflow | Runtime-dependent |
 | Tesseract motion | Configured motion-edit service boundary for cleanup, retake and speaker-tracking instructions | Runtime-dependent |
 | Post to video | `/video`: approved source, Kimi storyboard, human editing, rights review, production runs, completion checks | Runtime-dependent |
-| SEO and AI SEO | `/seo`: Search Console sync, URL Inspection, Firecrawl research, Kimi briefs/drafts, editing, independent publication | Runtime-dependent |
+| SEO and AI SEO | `/seo`: Search Console sync, URL Inspection, Firecrawl research, Kimi briefs/drafts, editing, independent publication, plus Advanced SEO crawling, audits, evidence, research, publishing, local/AI, and decay workspaces | Runtime-dependent |
 | SEO conversions, cost, revenue and ROI | Warehouse outcome import, idempotent content-cost events, project and portfolio unit economics | Implemented locally |
 | Enrichment tables | `/growth`: permissioned manual/CSV records and restricted Apollo business enrichment | Runtime-dependent |
 | LinkedIn engagers / post engagers | Permission-basis/source metadata, filterable archive, no uncontrolled scraping, suppression enforcement | Implemented locally; Apollo runtime-dependent |
 | Outbound | `/growth`: draft, pending review, second-person approval, opt-out footer, idempotent Resend send, honest status | Runtime-dependent |
 | Workflow directory | Every automation card links to a real product module rather than acting as a static success claim | Implemented |
+
+## Advanced SEO completion work
+
+| Requested gap | Product implementation | Status / remaining acceptance |
+| --- | --- | --- |
+| Full crawling and recurring technical audits | Authorized same-origin bounded crawler, 50-page/depth/byte budgets, completed/failed run history, issue upsert/resolution, hourly/daily/weekly schedules, transactional due claims, hourly Temporal dispatcher | Implemented locally; live target-site and Temporal acceptance required |
+| Robots, sitemap, canonical, redirect, broken-link and hreflang validation | Per-page extraction and recurring findings, sitemap discovery/parsing, redirect chains, observed internal-link status, hreflang return-link checks; unsampled sitemap URLs stay `not crawled` | Implemented locally with stated sample limits |
+| Structured data | JSON-LD parsing, `@context`/`@graph`/`@type` and selected required-field checks, factual WebPage JSON-LD generation/copy | Implemented; deliberately not full Schema.org, Microdata/RDFa, or rich-result validation |
+| Web vitals, PageSpeed, mobile and real-user performance | Mobile/desktop PageSpeed lab adapter, CrUX field observations when returned, unavailable field state otherwise, explicit TBT/INP boundary | Runtime-dependent; no synthetic performance score |
+| JavaScript rendering and server logs | Configured rendered-HTML comparison with hashes/text/token/headings/findings; bounded combined-log analysis for search and AI crawlers | Renderer/log access required; no indexing or citation inference |
+| Competitor SERP and keyword discovery | Dated SerpAPI organic results by query/location/device, related searches, Search Console query input, transparent recurring-term clusters | Runtime-dependent; no inferred volume, difficulty, intent, or traffic |
+| Backlinks, digital PR, anchors and referring domains | Bounded backlink CSV imports with source/target/anchor/rel/domain evidence, aggregate views, factual outreach-brief preparation | Imports/local briefs implemented; no placement or earned-link claim |
+| CMS deployment, indexing requests and post-publication verification | Independently approved WordPress submission, external ID/link acceptance, live-page title/content verification, separate Search Console URL Inspection | Runtime-dependent; no generic indexing request or guaranteed indexing |
+| Local map grids, reviews and Business Profile | Coordinate-specific SerpAPI map observations, provider-ID review imports, response drafts/manual-posting state, Business Profile daily-metric reads | Runtime/import-dependent; no review publication or market-wide rank claim |
+| AI answers, LLM citations and AI crawlers | Exact prompt/answer/cited-URL imports and separate crawler-log aggregation | Evidence workflows implemented; no training, answer-inclusion, referral, or traffic inference |
+| Content decay and scheduled refreshes | Adjacent equal-length Search Console comparisons, minimum history, deterministic demand/position/snippet/click diagnoses, recommendation lifecycle, reassessment after crawls | Implemented locally; diagnostic rather than causal attribution |
 
 ## Small-business market launchpad
 
@@ -116,7 +132,11 @@ Industry practice is encoded as a sequence: agree commercial credit rules before
 - Search Console supplies impressions, clicks, and position. Position is aggregated as an impression-weighted average.
 - Warehouse outcome rows supply conversions and revenue; Search Console is not treated as a conversion system.
 - Content ROI is `(revenue − cost) / cost`; zero-cost ROI is `null`, not infinity or zero.
-- The SEO opportunity score is a transparent prioritization heuristic, not a traffic or revenue forecast.
+- The SEO opportunity score is a transparent prioritization heuristic, not a traffic or revenue forecast. Advanced keyword clusters are shared-term research triage only and carry no inferred volume, difficulty, intent, or value.
+- Crawl completion covers only the recorded bounded sample. Sitemap discovery is not crawling, CMS acceptance is not live-page verification, URL Inspection is not indexing acceptance, and no generic indexing request is made.
+- Lighthouse lab metrics and CrUX field metrics are not interchangeable. Total Blocking Time is not INP; missing field data stays unavailable. Renderer output and crawler hits do not prove indexing, citations, answer inclusion, training use, or traffic.
+- SERP and map positions apply only to their recorded query/location/device/grid/time. Imported backlinks, reviews, AI answers, and performance rows are source-labelled observations, not provider acceptance or guaranteed future outcomes. Review responses are never published by this release.
+- Content-decay reasons are deterministic diagnostic labels over equivalent periods, not causal attribution. Low history returns `insufficient_data`, and stable pages create no refresh recommendation.
 - Meta and Google reads return provider data to the tool ledger without silently overwriting local warehouse facts.
 - Provider writes update the local campaign registry only after provider acceptance.
 - Jev route confidence is not a conversion probability, revenue forecast, legal clearance, or approval. Decision cost is calculated from persisted usage and the configured input-token price; actual operational savings and downstream tenant outcomes require separate measurement.
@@ -138,6 +158,6 @@ Industry practice is encoded as a sequence: agree commercial credit rules before
 
 ## Parity conclusion
 
-The repository now has dedicated SEO/AI SEO, post-to-video/media, engager/enrichment, and approval-gated outbound modules, plus source adapters for Search Console, Firecrawl, Apollo, Resend, Kie, ElevenLabs, fal, Tesseract motion editing, Meta Ads, and Google Ads. Their mocked contracts and tenant/governance tests are part of the application suite.
+The repository now has dedicated SEO/AI SEO and Advanced SEO, post-to-video/media, engager/enrichment, and approval-gated outbound modules, plus source adapters for Search Console, Firecrawl, PageSpeed, a configured HTML renderer, SerpAPI, WordPress, Google Business Profile Performance, Apollo, Resend, Kie, ElevenLabs, fal, Tesseract motion editing, Meta Ads, and Google Ads. Their mocked contracts and tenant/governance tests are part of the application suite.
 
 Full live Graphed parity is still **not claimed**. Live accounts and production object storage have not been accepted in this environment; some catalog providers and current-ad retrieval remain adapter-bound; external API versions and permissions must be validated against each operator's account. A source adapter, catalog entry, queued task, or synthetic demo record is never represented as successful external execution.

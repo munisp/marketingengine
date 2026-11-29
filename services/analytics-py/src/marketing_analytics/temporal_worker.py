@@ -9,7 +9,7 @@ import signal
 from temporalio.client import Client
 from temporalio.worker import Worker
 
-from .temporal_workflows import KubecostAllocationWorkflow, MarketingActivities
+from .temporal_workflows import KubecostAllocationWorkflow, MarketingActivities, SeoScheduledAuditsWorkflow
 
 
 async def run() -> None:
@@ -24,8 +24,9 @@ async def run() -> None:
     worker = Worker(
         client,
         task_queue=task_queue,
-        workflows=[KubecostAllocationWorkflow],
+        workflows=[KubecostAllocationWorkflow, SeoScheduledAuditsWorkflow],
         activities=[
+            activities.run_due_seo_audits,
             activities.fetch_kubecost_allocations,
             activities.persist_allocated_costs,
             activities.quarantine_unallocated_costs,

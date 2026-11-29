@@ -33,7 +33,8 @@ Create secrets through the cluster secret manager, using the names referenced by
 - `marketing-control-plane`: application PostgreSQL `database-url` using the restricted runtime role.
 - `marketing-postgres`: allocator `dsn`.
 - `marketing-kimi`: optional `api-key` and `base-url`.
-- `marketing-provider-credentials`: optional server-only TypeSafe, Search Console, Firecrawl, Apollo, Resend, media, Meta, and Google Ads settings. The web deployment imports this secret with `optional: true`; use `.env.example` as the key checklist and enable only providers whose accounts and API versions have been accepted.
+- `marketing-provider-credentials`: optional server-only TypeSafe, Search Console, Firecrawl, PageSpeed, renderer, SerpAPI, WordPress, Business Profile, Apollo, Resend, media, Meta, and Google Ads settings. The web deployment imports this secret with `optional: true`; use `.env.example` as the key checklist and enable only providers whose accounts and API versions have been accepted.
+- `marketing-seo-scheduler`: a high-entropy `token` shared only by the web internal route and Temporal worker. It is not a browser, tenant, or provider credential.
 - `kafka-client`: SASL `username` and `password`.
 - `redis-client`: `password`; `redis-tls`: Redis TLS material.
 - `mojaloop-adapter`: optional scheme-adapter `url` and `source-fsp`.
@@ -57,7 +58,7 @@ npm run test:postgres
 
 Create separate migration, `marketing_runtime`, and allocator roles through the environment's role/secret manager before applying the grant script. `marketing_runtime` must be a login role for the application but must not be a superuser, table owner, or `BYPASSRLS` role. The grant script intentionally does not create the role or assign a password.
 
-The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 45-table Drizzle mapping is in `db/pg-schema.ts`.
+The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 52-table Drizzle mapping is in `db/pg-schema.ts`.
 
 Configure the application's `DATABASE_URL` with the restricted PostgreSQL runtime role. Other URL schemes are rejected before a pool is created. The application integration suite covers real tRPC/REST calls, onboarding, nested savepoints, scoped token ingestion, published embeds, and complete demo seeding through the PostgreSQL wire protocol. Repeat migration, grants, CRUD, upsert, shared-cost, tenant-isolation, and quarantine checks with the real target role hierarchy; local PGlite verification does not replace that environment test.
 
@@ -93,7 +94,7 @@ Lite mode is a persisted per-profile preference, not a different ledger. It limi
 
 ## Revenue-assurance operations
 
-Apply `0011_revenue_assurance.sql` after `0010_guided_growth.sql` and before the current `runtime-grants.sql`. The migration creates nine tenant-scoped tables for commercial versions, readiness, enquiries, assessments, adjustments, statements, immutable lines, conversion feedback, and experiments. Repeat all 66 direct database checks and the 32 node-postgres application integration tests against the target role hierarchy. The runtime role must not be a superuser, table owner, or `BYPASSRLS` role.
+Apply `0011_revenue_assurance.sql` after `0010_guided_growth.sql` and before the current `runtime-grants.sql`. The migration creates nine tenant-scoped tables for commercial versions, readiness, enquiries, assessments, adjustments, statements, immutable lines, conversion feedback, and experiments. Repeat all 76 direct database checks and the complete node-postgres application integration suite against the target role hierarchy. The runtime role must not be a superuser, table owner, or `BYPASSRLS` role.
 
 Before enabling tenant use, obtain appropriate legal/tax review of the agreement text and invoice process in each operating jurisdiction. Configure the commercial percentage, eligible channels, attribution and refund windows, repeat-purchase and processing-fee rules, and explicit exclusions. There is no upfront platform fee, but media spend remains separate and is never deducted silently unless the signed terms define the eligible base. The platform does not guarantee customers, revenue, profit, or incrementality.
 
@@ -107,6 +108,14 @@ Operational sequence:
 6. Issue statements deliberately after the refund window. Never update an issued line directly. Record refunds, chargebacks, taxes, or pass-through exclusions as positive adjustments, recalculate, then issue the resulting credit or charge delta. Back up statements and audit history with PostgreSQL and test credit-only periods.
 7. Use experiments only with a declared baseline, comparison, stopping rule, and adequate sample. `insufficient_data` is an expected valid outcome. Contractual fee attribution must not be presented as a causal lift study.
 8. Treat conversion feedback as local preparation only. No provider credential enables delivery in this release. Rows remain `blocked`, `externalCallMade=false`, and `providerAccepted=false`; payload hashes and deduplication do not prove external delivery or acceptance. A future adapter requires a separately reviewed consent, security, idempotency, and live-provider acceptance change.
+
+## Advanced SEO operations
+
+Apply `0012_advanced_seo.sql` before the current `runtime-grants.sql`. It adds authorized sites, bounded crawl runs/pages, recurring issues, typed evidence, CMS deployments, and recommendations, all under forced tenant RLS. A site cannot be saved without explicit crawl authorization. The crawler is deliberately bounded to 50 pages, depth 3, standard HTTP/HTTPS ports, public resolved addresses, and streaming byte limits; authorization does not make arbitrary private-network fetching safe. Add connection-level address pinning and restrictive deployment egress before relying on this crawler in a hostile network.
+
+Recurring audits use the existing scheduled-job ledger and the transactional `claim_due_seo_audits()` claim function. Configure `SEO_INTERNAL_TOKEN` in both `marketing-seo-scheduler` consumers, keep the internal route off public ingress, and set the worker's `SEO_API_INTERNAL_URL` to the private `marketing-web` service. Missing configuration returns `blocked`/503; an absent or wrong bearer token returns 401 before any claim. Claims advance `next_run_at` before crawling and are not automatically retried. The Temporal activity also uses one attempt so a failed request cannot silently duplicate claimed work. A schedule is active only after the worker, schedule creation, application route, database function grants, and network path have all been verified together.
+
+Provider evidence is optional and source-labelled. PageSpeed lab diagnostics never substitute for missing CrUX field data; renderer output is not search-engine rendering or indexing proof; SerpAPI results remain query/location/device/grid-point observations; imported backlinks, reviews, AI answers, and logs are not live provider acceptance. WordPress submission requires independently approved content and same-origin configuration, then distinct CMS acceptance and live-page verification. URL Inspection is evidence only: no generic indexing request, acceptance, rank, or traffic outcome is inferred. Business Profile sync requires `GBP_ACCESS_TOKEN` and an exact `GBP_LOCATION_NAME`. Review responses remain drafts or `ready_for_manual_posting`; no review-provider publication is made.
 
 ## Provider credentials and write enablement
 
@@ -155,7 +164,7 @@ python -m marketing_analytics.create_schedules
 python -m marketing_analytics.temporal_worker
 ```
 
-The schedule is `marketing-kubecost-daily` at 02:00 UTC with `SKIP` overlap and a one-day catch-up window. Inspect quarantine before resolving unlabeled costs.
+The Kubecost schedule is `marketing-kubecost-daily` at 02:00 UTC with `SKIP` overlap and a one-day catch-up window. The advanced SEO schedule is `marketing-seo-audits-hourly` at minute 0 UTC with `SKIP` overlap; it triggers only sites whose own manual/hourly/daily/weekly jobs are due. Creating the Temporal schedule is not evidence that any crawl or external provider request succeeded. Inspect claimed outcomes, failed runs, provider provenance, and quarantine before resolving operational issues.
 
 ## Lakehouse
 
@@ -184,7 +193,8 @@ Deploy OpenSearch, Wazuh, and OpenCTI in the security namespace. Configure authe
 - Live Kimi structured output and quota degradation pass without a hardcoded model ID.
 - Live TypeSafe Choice/Score/Noul responses pass contract validation; shadow/advisory calibration, idempotency, human override, model pinning, and decision-cost reconciliation are accepted without any direct downstream execution.
 - Every implemented provider passes mocked contract tests and a real low-risk account rehearsal; providers without an implemented adapter remain `blocked`.
-- PostgreSQL target-role RLS tests pass, including the four launchpad tables and nine revenue-assurance tables, immutable commercial versions and statement lines, non-negative assessed fees, positive deduplicated adjustments, no-external-call feedback, controlled experiments, and cross-tenant reads/writes.
+- An authorized non-production site rehearses a bounded crawl, structured-data findings, PageSpeed lab/field separation, rendering comparison, log import, dated SERP/local observations, backlink/review/AI imports, independent CMS approval, CMS acceptance, live-page verification, and URL Inspection evidence separately. Test scheduler 503/401 behavior, one-claim execution, failure persistence, and the private worker-to-web network path. Never convert absent provider evidence into ranking, indexing, citation, review-publication, or traffic success.
+- PostgreSQL target-role RLS tests pass, including the four launchpad tables, nine revenue-assurance tables, seven advanced-SEO tables, immutable commercial versions and statement lines, non-negative assessed fees, positive deduplicated adjustments, no-external-call feedback, controlled experiments, deployment review/verification constraints, and cross-tenant reads/writes.
 - Launchpad CSV imports and exact reconciliation are rehearsed with redacted real exports; totals are independently checked in the original currency, and no live payment synchronization is inferred.
 - WhatsApp handoffs remain user-driven unless a separately accepted provider adapter supplies real status evidence; link preparation/clicks are never accepted as delivery proof.
 - A redacted real-tenant rehearsal verifies agreement acceptance, enquiry/sale/customer matching, collected-payment evidence, fee arithmetic, refund-window timing, statement and credit-note totals, dispute handling, audit retention, tax/legal review, and read-only role enforcement. No synthetic assessment is accepted as a real invoice.

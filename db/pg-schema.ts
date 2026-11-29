@@ -303,7 +303,7 @@ export const scheduledJobs = pgTable("scheduled_jobs", {
   workspaceId: tenantId(),
   createdBy: userId("created_by"),
   name: varchar("name", { length: 180 }).notNull(),
-  kind: varchar("kind", { length: 40 }).$type<"performance_snapshot" | "warehouse_sync" | "creative_review">().notNull(),
+  kind: varchar("kind", { length: 40 }).$type<"performance_snapshot" | "warehouse_sync" | "creative_review" | "seo_audit">().notNull(),
   frequency: varchar("frequency", { length: 20 }).$type<"hourly" | "daily" | "weekly">().notNull(),
   enabled: boolean("enabled").notNull().default(true),
   config: jsonb("config").$type<Record<string, unknown>>(),
@@ -450,6 +450,150 @@ export const seoCostEvents = pgTable("seo_cost_events", {
 }, (table) => [
   uniqueIndex("seo_cost_workspace_event").on(table.workspaceId, table.externalEventId),
   index("seo_cost_workspace_project_date").on(table.workspaceId, table.projectId, table.date),
+]);
+
+export const seoSites = pgTable("seo_sites", {
+  id: id(),
+  workspaceId: tenantId(),
+  name: varchar("name", { length: 180 }).notNull(),
+  baseUrl: varchar("base_url", { length: 2000 }).notNull(),
+  authorizationConfirmed: boolean("authorization_confirmed").notNull().default(false),
+  maxPages: integer("max_pages").notNull().default(20),
+  scheduleJobId: bigint("schedule_job_id", { mode: "number" }),
+  createdBy: userId("created_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("seo_site_workspace_url").on(table.workspaceId, table.baseUrl),
+  uniqueIndex("seo_site_workspace_id").on(table.workspaceId, table.id),
+]);
+
+export const seoCrawlRuns = pgTable("seo_crawl_runs", {
+  id: id(),
+  workspaceId: tenantId(),
+  siteId: bigint("site_id", { mode: "number" }).notNull(),
+  triggerType: varchar("trigger_type", { length: 20 }).$type<"manual" | "scheduled" | "deployment">().notNull(),
+  status: varchar("status", { length: 20 }).$type<"running" | "completed" | "failed">().notNull().default("running"),
+  maxPages: integer("max_pages").notNull(),
+  pagesCrawled: integer("pages_crawled").notNull().default(0),
+  bytesRead: bigint("bytes_read", { mode: "number" }).notNull().default(0),
+  error: text("error").notNull().default(""),
+  createdBy: optionalUserId("created_by"),
+  startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("seo_crawl_run_workspace_id").on(table.workspaceId, table.id),
+  index("seo_crawl_run_site_started").on(table.workspaceId, table.siteId, table.startedAt),
+]);
+
+export const seoCrawlPages = pgTable("seo_crawl_pages", {
+  id: id(),
+  workspaceId: tenantId(),
+  siteId: bigint("site_id", { mode: "number" }).notNull(),
+  runId: bigint("run_id", { mode: "number" }).notNull(),
+  url: varchar("url", { length: 2000 }).notNull(),
+  finalUrl: varchar("final_url", { length: 2000 }).notNull(),
+  depth: integer("depth").notNull(),
+  httpStatus: integer("http_status"),
+  responseMs: integer("response_ms"),
+  bytesRead: integer("bytes_read").notNull().default(0),
+  title: text("title").notNull().default(""),
+  metaDescription: text("meta_description").notNull().default(""),
+  canonical: varchar("canonical", { length: 2000 }),
+  robots: text("robots").notNull().default(""),
+  language: varchar("language", { length: 80 }),
+  rawSha256: varchar("raw_sha256", { length: 64 }),
+  renderedSha256: varchar("rendered_sha256", { length: 64 }),
+  payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+}, (table) => [
+  uniqueIndex("seo_crawl_page_run_url").on(table.runId, table.url),
+  uniqueIndex("seo_crawl_page_workspace_id").on(table.workspaceId, table.id),
+  index("seo_crawl_page_site_url").on(table.workspaceId, table.siteId, table.url),
+]);
+
+export const seoIssues = pgTable("seo_issues", {
+  id: id(),
+  workspaceId: tenantId(),
+  siteId: bigint("site_id", { mode: "number" }).notNull(),
+  runId: bigint("run_id", { mode: "number" }),
+  url: varchar("url", { length: 2000 }).notNull(),
+  code: varchar("code", { length: 80 }).notNull(),
+  severity: varchar("severity", { length: 10 }).$type<"critical" | "warning" | "info">().notNull(),
+  message: text("message").notNull(),
+  evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),
+  status: varchar("status", { length: 20 }).$type<"open" | "resolved" | "dismissed">().notNull().default("open"),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).defaultNow().notNull(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  uniqueIndex("seo_issue_site_url_code").on(table.workspaceId, table.siteId, table.url, table.code),
+  uniqueIndex("seo_issue_workspace_id").on(table.workspaceId, table.id),
+  index("seo_issue_site_severity").on(table.workspaceId, table.siteId, table.status, table.severity),
+]);
+
+export const seoEvidence = pgTable("seo_evidence", {
+  id: id(),
+  workspaceId: tenantId(),
+  siteId: bigint("site_id", { mode: "number" }).notNull(),
+  kind: varchar("kind", { length: 40 }).$type<import("@contracts/advanced-seo").SeoEvidenceKind>().notNull(),
+  source: varchar("source", { length: 40 }).$type<import("@contracts/advanced-seo").SeoEvidenceSource>().notNull(),
+  sourceReference: varchar("source_reference", { length: 255 }).notNull(),
+  observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+  externalCallMade: boolean("external_call_made").notNull().default(false),
+  payload: jsonb("payload").$type<Record<string, unknown> | unknown[]>().notNull(),
+  importedBy: optionalUserId("imported_by"),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("seo_evidence_idempotency").on(table.workspaceId, table.siteId, table.kind, table.source, table.sourceReference),
+  uniqueIndex("seo_evidence_workspace_id").on(table.workspaceId, table.id),
+  index("seo_evidence_site_kind_observed").on(table.workspaceId, table.siteId, table.kind, table.observedAt),
+]);
+
+export const seoDeployments = pgTable("seo_deployments", {
+  id: id(),
+  workspaceId: tenantId(),
+  siteId: bigint("site_id", { mode: "number" }).notNull(),
+  projectId: bigint("project_id", { mode: "number" }).notNull(),
+  provider: varchar("provider", { length: 20 }).$type<"wordpress">().notNull(),
+  status: varchar("status", { length: 20 }).$type<"draft" | "submitted" | "published" | "verified" | "failed">().notNull().default("draft"),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
+  requestedBy: userId("requested_by"),
+  reviewedBy: optionalUserId("reviewed_by"),
+  externalId: varchar("external_id", { length: 255 }),
+  targetUrl: varchar("target_url", { length: 2000 }),
+  requestPayload: jsonb("request_payload").$type<Record<string, unknown>>().notNull().default({}),
+  providerResponse: jsonb("provider_response").$type<Record<string, unknown>>(),
+  verification: jsonb("verification").$type<Record<string, unknown>>(),
+  error: text("error").notNull().default(""),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("seo_deployment_workspace_idempotency").on(table.workspaceId, table.idempotencyKey),
+  uniqueIndex("seo_deployment_workspace_id").on(table.workspaceId, table.id),
+  index("seo_deployment_site_created").on(table.workspaceId, table.siteId, table.createdAt),
+]);
+
+export const seoRecommendations = pgTable("seo_recommendations", {
+  id: id(),
+  workspaceId: tenantId(),
+  siteId: bigint("site_id", { mode: "number" }).notNull(),
+  url: varchar("url", { length: 2000 }).notNull().default(""),
+  kind: varchar("kind", { length: 40 }).$type<"content_decay" | "technical_refresh" | "digital_pr" | "review_response" | "structured_data">().notNull(),
+  status: varchar("status", { length: 30 }).$type<import("@contracts/advanced-seo").SeoRecommendationStatus>().notNull().default("open"),
+  priority: varchar("priority", { length: 10 }).$type<"low" | "medium" | "high">().notNull().default("medium"),
+  title: varchar("title", { length: 240 }).notNull(),
+  rationale: text("rationale").notNull(),
+  evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),
+  dueDate: date("due_date", { mode: "string" }),
+  createdBy: optionalUserId("created_by"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("seo_recommendation_dedup").on(table.workspaceId, table.siteId, table.kind, table.url, table.title),
+  uniqueIndex("seo_recommendation_workspace_id").on(table.workspaceId, table.id),
+  index("seo_recommendation_site_status").on(table.workspaceId, table.siteId, table.status, table.dueDate),
 ]);
 
 export const videoProjects = pgTable("video_projects", {

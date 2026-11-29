@@ -13,6 +13,7 @@ import { growthRouter } from "./growth-router";
 import { decisionRouter } from "./decision-router";
 import { launchpadRouter } from "./launchpad-router";
 import { revenueRouter } from "./revenue-router";
+import { advancedSeoRouter } from "./advanced-seo-router";
 import { createRouter, publicQuery } from "./middleware";
 
 export const appRouter = createRouter({
@@ -32,6 +33,7 @@ export const appRouter = createRouter({
   decision: decisionRouter,
   launchpad: launchpadRouter,
   revenue: revenueRouter,
+  seoAdvanced: advancedSeoRouter,
 });
 
 export type AppRouter = typeof appRouter;

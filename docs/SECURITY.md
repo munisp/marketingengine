@@ -56,6 +56,15 @@ Sedona accepts only country/region aggregates and administrative polygons. Rejec
 - Conversion feedback requires a privacy review and verified eligible assessment. Payloads are SHA-256-identified without raw customer references. Current rows are always `blocked`, `externalCallMade=false`, and `providerAccepted=false`; no network request occurs. Any future provider adapter requires a new consent, data-minimization, egress, idempotency, retention, and live-response review.
 - Experiment evidence supports only its declared design and period. Controlled-design confirmation and minimum sample constraints prevent an under-sampled or uncontrolled comparison from becoming a completed causal claim.
 
+## Advanced SEO and crawler boundary
+
+- Only an authorized workspace writer can register a site, and the database requires explicit crawl authorization. Public demo and read-only roles cannot run audits, import evidence, change findings, prepare deployments, or synchronize providers.
+- Crawler URLs are restricted to HTTP/HTTPS, standard ports, no embedded credentials, and public resolved addresses. Every manual redirect is revalidated; localhost, private, loopback, link-local, reserved, multicast, and disallowed ranges are rejected. Redirect, origin, depth, page-count, response-time, and streaming-byte limits bound work. DNS prevalidation alone is not absolute rebinding defense: add connection-level address pinning and restrictive egress before production use.
+- The scheduler token is server-only, shared only by the application and Temporal worker, compared with length-checked timing-safe comparison, and never exposed through `VITE_` configuration. Missing token configuration returns 503; missing/wrong bearer credentials return 401 before any database claim. Keep `/api/internal/seo/run-due` off public gateway routes.
+- All seven advanced SEO tables enable and force RLS with composite tenant relationships. Due jobs are claimed transactionally and each audit re-enters its tenant transaction. Provider errors are credential-safe and deliberately not auto-retried.
+- Imported logs, backlinks, reviews, and AI answers are untrusted evidence. Enforce line/row/byte bounds and remove cookies, authorization values, personal data, and sensitive query content before import. `externalCallMade=false` and source references distinguish imports from live provider observations.
+- CMS publication requires an independent reviewer and approved project. Submitted/published/verified states have database evidence constraints; verified deployments require live-page evidence. URL Inspection stores provider evidence only and never becomes generic indexing acceptance. Review responses remain local drafts/manual-posting preparation.
+
 ## Network and runtime
 
 Kubernetes workloads run as non-root with read-only root filesystems, dropped capabilities, no service-account token automount, explicit resource budgets, and default-deny ingress/egress. External HTTPS egress should be narrowed with an egress gateway or FQDN-aware policy.

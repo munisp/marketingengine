@@ -28,6 +28,17 @@ This avoids three common failure modes: treating ad-platform-reported revenue as
 - Approval execution claims a proposal once, rechecks brand/spend-cap rules, requires matching connection write access and provider-specific write enablement, and updates the local campaign only after provider acceptance. Validate-only proposals never call a provider.
 - Provider helpers use bounded responses, timeouts, no redirects, credential-safe errors, and no automatic retry of billed or side-effecting calls. Missing configuration is `blocked`; a rejected attempted request is `failed`; neither is reported as success.
 
+### Advanced SEO evidence and deployment
+
+- Migration `0012_advanced_seo.sql` adds seven forced-RLS resources: authorized sites, crawl runs, crawl pages, recurring issues, typed evidence, CMS deployments, and recommendations. `contracts/advanced-seo.ts` owns deterministic structured-data checks, transparent lexical keyword clusters, and equivalent-period content-decay assessment.
+- The crawler accepts only explicitly authorized public HTTP/HTTPS sites on standard ports. It resolves and validates the initial host and every redirect, blocks local/private/reserved destinations, follows at most five redirects manually, stays on the authorized origin for discovery, and enforces page/depth/count/streaming-byte budgets. DNS prevalidation is not represented as complete rebinding protection; connection-level address pinning and deployment egress remain production hardening requirements.
+- Completed runs persist bounded page observations and issue evidence rather than complete raw HTML. Robots, sitemaps, canonicals, redirects, broken observed internal links, hreflang return links, headings, image alternatives, noindex, JSON-LD, and generated factual WebPage markup stay inspectable. Sitemap URLs outside the sample are `not crawled`, not broken or unindexed.
+- PageSpeed lab diagnostics and CrUX field observations are separate evidence kinds. Total Blocking Time is not field INP, and absent field data stays unavailable. A configured renderer supplies raw/rendered hashes, text/token comparisons, and rendered-only headings; one rendering observation does not prove search-engine rendering or indexing.
+- SerpAPI organic/local snapshots retain query, location/device or grid coordinate, and observation time. Search Console and observed related searches feed shared-term keyword clusters without inferred volume, difficulty, intent, or traffic value. Backlink, review, AI-answer, and log imports retain source references and `externalCallMade=false`; digital PR prepares factual briefs without outreach or placement claims.
+- The 21-procedure `seoAdvanced` router enforces workspace read/write/admin boundaries. WordPress deployment requires an independently reviewed published project, same-origin configuration, and an idempotency key. Draft/submission, CMS acceptance, live-page content verification, and Search Console URL Inspection are separate steps; there is no generic indexing request or guaranteed acceptance.
+- Local reviews support human-authored drafts and `ready_for_manual_posting`, never provider publication. Business Profile performance reads use an exact location resource and bounded date range. AI-answer citations and AI crawler-log hits remain different observations; neither proves training usage, referral traffic, or answer inclusion.
+- Content decay compares adjacent equal-length non-overlapping 7–93-day Search Console periods with minimum-history and material-declined rules. Diagnoses distinguish demand, position, snippet, and other click loss without claiming causality. Stable pages create no recommendation, low history returns `insufficient_data`, and each successful crawl reassesses decay.
+
 ### Market launchpad
 
 - `/launchpad` is a catalog-driven guided workflow for operators with no marketing experience. `contracts/market-catalog.ts` is the shared source of truth for countries, currencies, locations, payment methods, category playbooks, setup steps, enquiry scripts, follow-up, sale fields, and safeguards.
@@ -94,7 +105,7 @@ Fact classes:
 
 ### Durable operations
 
-Temporal schedules the Kubecost workflow at 02:00 UTC for the preceding UTC day. Reads have bounded retries. Normalization is deterministic. PostgreSQL writes use deterministic external event IDs and transaction-local tenant context.
+Temporal schedules the Kubecost workflow at 02:00 UTC for the preceding UTC day and the advanced SEO dispatcher hourly at minute 0 UTC, both with `SKIP` overlap. The SEO activity calls only the bearer-protected private `/api/internal/seo/run-due` route. A `SECURITY DEFINER` claim function advances at most five due jobs with `FOR UPDATE OF j SKIP LOCKED`; nested tenant transactions preserve RLS during each crawl. The activity has one attempt because the database claim advances before crawling, and failed runs remain failed rather than being silently repeated. Kubecost reads retain bounded retries. Normalization is deterministic. PostgreSQL writes use deterministic external event IDs and transaction-local tenant context.
 
 Kubecost labels accepted by the allocator are `workspace_id` and `marketingengine.io/workspace-id`. Unknown and `__unallocated__` allocations are written to an allocator-only quarantine table. Shared infrastructure affects workspace totals only.
 

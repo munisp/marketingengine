@@ -15,7 +15,7 @@ from temporalio.client import (
     ScheduleSpec,
 )
 
-from .temporal_workflows import KubecostAllocationWorkflow, KubecostWorkflowInput
+from .temporal_workflows import KubecostAllocationWorkflow, KubecostWorkflowInput, SeoScheduledAuditsWorkflow
 
 
 async def run() -> None:
@@ -40,6 +40,21 @@ async def run() -> None:
         ),
     )
     await client.create_schedule("marketing-kubecost-daily", schedule)
+    seo_schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            SeoScheduledAuditsWorkflow.run,
+            id="seo-scheduled-audits-hourly",
+            task_queue=task_queue,
+            execution_timeout=timedelta(minutes=10),
+        ),
+        spec=ScheduleSpec(cron_expressions=["0 * * * *"], time_zone_name="UTC"),
+        policy=SchedulePolicy(
+            overlap=ScheduleOverlapPolicy.SKIP,
+            catchup_window=timedelta(hours=2),
+            pause_on_failure=False,
+        ),
+    )
+    await client.create_schedule("marketing-seo-audits-hourly", seo_schedule)
 
 
 if __name__ == "__main__":

@@ -83,6 +83,11 @@ spec:
               value: "0.042"
             - name: APP_ID
               value: marketing-engine
+            - name: SEO_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: marketing-seo-scheduler
+                  key: token
           resources:
             requests:
               cpu: 250m
@@ -327,6 +332,13 @@ spec:
                   key: dsn
             - name: KUBECOST_URL
               value: http://kubecost-cost-analyzer.kubecost.svc.cluster.local:9090
+            - name: SEO_API_INTERNAL_URL
+              value: http://marketing-web.marketing.svc.cluster.local:3000
+            - name: SEO_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: marketing-seo-scheduler
+                  key: token
           resources:
             requests:
               cpu: 100m

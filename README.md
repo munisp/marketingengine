@@ -18,6 +18,7 @@ This repository is an implementation candidate, not a claim that every external 
 - Runtime-discovered Kimi models through the server-side AI SDK; no hardcoded model ID or browser credential.
 - Validate-only or execution-capable proposals, second-person review, read-only brand campaigns, spend caps, explicit provider write enablement, and tenant audit records.
 - SEO/AI SEO with Search Console sync and URL Inspection, Firecrawl research, Kimi briefs/drafts, independent publication, warehouse outcomes, content costs, and ROI.
+- Advanced SEO with authorized bounded crawling, recurring audits, robots/sitemap/canonical/redirect/link/hreflang findings, JSON-LD checks and WebPage generation, PageSpeed lab/CrUX separation, rendering comparison, crawler-log analysis, dated SERP/local-grid observations, lexical keyword clusters, backlink/review/AI-answer imports, digital-PR briefs, controlled WordPress deployment and live verification, Business Profile reads, and evidence-based content-decay recommendations. Missing providers and unsupported conclusions remain explicit.
 - Post-to-video with Kimi storyboards, rights approval, configured Kie/ElevenLabs/fal/Tesseract runs, real task IDs, status refresh, and object-key media outputs.
 - Permissioned engager imports, restricted Apollo enrichment, suppression controls, second-person outbound approval, and idempotent Resend sending.
 - Configured Meta insights and Google Ads search-term reads plus approval-gated Meta/Google campaign mutations with accurate external-call provenance.
@@ -110,7 +111,7 @@ Responsibilities and fact contracts are detailed in [Architecture](docs/ARCHITEC
 | `src/` | React product interface and PWA |
 | `api/` | Hono/tRPC application, analytics, ingestion, identity, approvals, storage |
 | `contracts/` | Shared connector, workflow, warehouse, and CSV contracts |
-| `db/` | The 45-table PostgreSQL/Drizzle application schema |
+| `db/` | The 52-table PostgreSQL/Drizzle application schema |
 | `deploy/postgres/` | PostgreSQL migrations, RLS, identity functions, and runtime grants |
 | `deploy/events/` | Versioned Kafka JSON Schema |
 | `deploy/clickhouse/` | Analytical tables |
@@ -156,16 +157,15 @@ pytest
 
 Current local results:
 
-- 93 application tests pass across thirteen files, including 32 PostgreSQL application integration tests, five revenue-assurance contract tests, and ten launchpad contract tests. All 20 country/category profiles activate through the real tenant-bound router; revenue tests cover immutable commercial versions, readiness economics, enquiries, new/existing/repeat exclusions, matched and cash collection, deterministic fees, statements, credit corrections, disputes, blocked feedback, experiments, and tenant isolation.
-- 10 Python analytics/workflow tests pass; Python source compilation and Temporal workflow/worker/schedule imports succeed.
-- Eleven PostgreSQL migrations apply; 66 database checks pass against 45 tables with RLS enabled and forced.
+- 111 application tests pass across 14 files, including 39 PostgreSQL application integration tests, 11 advanced SEO contract/provider tests, and five schema/CRUD/RLS adapter tests. The advanced tests cover bounded crawling, SSRF rejection, structured-data limits, rendering/log evidence, content decay, keyword grouping, tenant isolation, scheduling, review responses, and blocked CMS configuration without external requests.
+- 13 Python analytics/workflow tests pass; Python source compilation and Temporal workflow/worker/schedule imports succeed.
+- Twelve PostgreSQL migrations apply; 76 database checks pass against 52 tables with RLS enabled and forced, including all seven advanced SEO tables and CMS review/verification constraints.
 - Go and Rust checks were not rerun in this environment because their local toolchains are unavailable. Repository CI still runs `go test -mod=readonly ./...` and `cargo test --locked`; committed lockfiles remain present.
-- Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles.
-- Production browser acceptance covers all 16 application/login routes at desktop and mobile widths with zero horizontal overflow and zero console, page, HTTP, or asset errors. Guided-growth acceptance exercises relevant NGN and EUR guide stacks, persistent namespaced checklist state, exact NGN 703.50 and EUR 125.00 draft arithmetic, saved drafts after reload, mobile disclosures after deliberate rendering waits, lite mode, and public-demo read-only controls. Earlier launchpad acceptance also exercises all 20 playbooks, sales/settlement imports, reconciliation exceptions, an intercepted `wa.me` click, and printing.
-- The revenue release adds 32 current route/viewport smoke checks across the 16 shell routes at 1280px and 390px, with no page-level errors or horizontal overflow. All six revenue tabs render against the isolated production runtime; the public demo remains read-only; no external conversion-feedback request is made.
-- The seeded SEO ledger reconciles exactly to $1,929.60 warehouse revenue, $180 content cost, $1,749.60 net contribution, and 972.0% ROI in both the API and browser KPI cards; zero-cost ROI remains unavailable.
-- Application lint, TypeScript, and production build pass; the launchpad and revenue workspace are emitted as separate lazy-loaded production chunks.
-- The production dependency audit reports zero known vulnerabilities. The full audit reports 13 development-only transitive advisories (12 moderate, one high) in nested development tooling; no production dependency is affected. The source/configuration credential scan reports no high-confidence embedded credentials.
+- Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles. The web and Temporal-worker manifests share the internal scheduler token reference and private application URL.
+- Advanced SEO production browser acceptance covers all six workspaces at 1440×1000 and 390×844 with zero console errors, no document-level horizontal overflow, contained mobile forms, 44px mobile tabs, expandable evidence, and read-only mutation controls. The live internal route returned 401 without a token and 200 with the configured test token, claiming no due jobs.
+- Earlier route-wide acceptance covers all 16 application/login routes at desktop and mobile widths, launchpad imports/reconciliation, guided growth, revenue assurance, and decision workflows. The seeded SEO ledger reconciles exactly to $1,929.60 warehouse revenue, $180 content cost, $1,749.60 net contribution, and 972.0% ROI in both the API and browser KPI cards; zero-cost ROI remains unavailable.
+- Application lint, TypeScript, and production build pass; the advanced SEO implementation is included in the lazy-loaded SEO production chunk.
+- The production dependency audit reports zero known vulnerabilities. The full audit reports 13 development-only transitive advisories (12 moderate, one high) in nested development tooling; no production dependency is affected.
 
 Heavy cluster execution, clean-runner CI, target-server PostgreSQL roles, real object storage, live Kimi/provider integrations, and real payment-provider/WhatsApp delivery require separate environment verification. Launchpad payment rows are imported evidence, not live provider synchronization; WhatsApp links are prepared locally, not sent by the platform. Commercial agreement text is operational product logic, not jurisdiction-specific legal or tax advice; each tenant must obtain appropriate review. No conversion-delivery provider is integrated in this release.
 
@@ -177,11 +177,11 @@ For self-hosted SSO, build the browser bundle with `VITE_AUTH_MODE=keycloak` and
 
 ## Persistence boundary
 
-PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 45-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
+PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 52-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
 
 `api/queries/connection.ts` binds each public or authenticated tRPC call to a system or tenant transaction on one pooled connection. Tenant operations use parameterized transaction-local RLS context, nested onboarding uses savepoints, and failures roll back. System transactions do not bypass RLS; only narrowly scoped identity, onboarding, published-dashboard, and API-token discovery functions use `SECURITY DEFINER`. `deploy/postgres/runtime-grants.sql` grants the restricted runtime role its required table, sequence, and function access.
 
-Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Thirty-two application integration tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, SEO/video/outbound governance, provider provenance, single-claim approval execution, all seven mocked TypeSafe decision workflows, pre-provider suppression, deterministic quotes, human overrides, decision idempotency, launchpad behavior, and the complete revenue-assurance workflow through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
+Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Thirty-nine application integration tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, SEO/video/outbound governance, provider provenance, single-claim approval execution, all seven mocked TypeSafe decision workflows, pre-provider suppression, deterministic quotes, human overrides, decision idempotency, launchpad behavior, advanced SEO sites/schedules/evidence/decay/CMS boundaries, scheduler authentication, and the complete revenue-assurance workflow through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
 
 Each activated launchpad profile owns a separate currency-specific ledger. Nigerian profiles use NGN kobo and Portuguese profiles use EUR cents; no FX conversion occurs. Offline sales never write to the existing `revenueEvents` analytics facts, preventing silent currency mixing or double counting. Sales/settlement totals use the selected reporting period, while checklist and handoff counts are explicitly all-time. Draft advertising plans live in the tenant-owned profile's `growth_plans` JSON object under the same forced-RLS policy; core setup and namespaced external-account progress remain separate.
 
@@ -206,6 +206,7 @@ Creative files belong in object storage. The application persists object keys, n
 - Recording an adjustment does not alter issued statement lines. Recalculation and deliberate credit/charge issuance preserve the audit trail and prevent duplicate billing.
 - Preparing conversion feedback performs no provider call, stores no raw customer reference in the payload, and records `externalCallMade: false`, `providerAccepted: false`, and `status: "blocked"`. Deduplication prevents duplicate local preparation; it does not imply provider delivery.
 - Experiment completion requires controlled-design confirmation and the persisted minimum sample. Otherwise the outcome is `insufficient_data`; a completed test is period/design-specific and never a guarantee.
+- Advanced SEO crawling, CMS acceptance, live-page verification, URL Inspection, and indexing acceptance are separate states. No generic indexing request is made; imported backlinks/reviews/AI answers and synthetic browser fixtures are not live provider evidence. Lab vitals, field vitals, AI crawler hits, AI citations, map-grid positions, and keyword clusters are not exchanged for one another or converted into ranking/traffic/revenue promises.
 - Unlabeled Kubecost allocations are quarantined, not discarded or guessed into a tenant.
 
 ## Documentation

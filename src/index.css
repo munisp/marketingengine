@@ -2086,3 +2086,94 @@ details pre { max-height: 320px; margin-top: 10px; padding: 12px; border: 1px so
 .revenue-practice-grid article > h3:first-child { margin-top: 0; }
 @media (max-width: 1100px) { .revenue-flow { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .revenue-metrics { grid-template-columns: 1fr; } .revenue-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Advanced SEO evidence workspaces */
+.advanced-seo-stack { display: grid; gap: 1rem; min-width: 0; }
+.advanced-seo-sitebar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .85rem 1rem; }
+.advanced-seo-siteidentity { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+.advanced-seo-siteidentity > svg { flex: 0 0 auto; color: var(--cyan); }
+.advanced-seo-siteidentity > div { display: grid; min-width: 0; }
+.advanced-seo-siteidentity strong, .advanced-seo-siteidentity span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.advanced-seo-siteidentity span { color: var(--text-muted); font-size: .75rem; }
+.advanced-seo-siteactions, .button-row, .button-alignment { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.advanced-seo-selector select { min-height: 2.75rem; max-width: 15rem; padding: .5rem 2rem .5rem .65rem; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.advanced-seo-tabs { margin-bottom: .25rem; }
+.workspace-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.workspace-heading h2 { margin-bottom: .3rem; font-size: 1rem; }
+.workspace-heading p { max-width: 75ch; margin: 0; color: var(--text-muted); font-size: .8rem; line-height: 1.65; }
+.form-grid-2, .form-grid-3 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .85rem; }
+.form-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.button-alignment { align-self: end; min-height: 2.75rem; }
+.check-row { display: flex; align-items: flex-start; gap: .65rem; color: var(--text-muted); cursor: pointer; }
+.check-row input { flex: 0 0 auto; width: 1.1rem; height: 1.1rem; margin-top: .15rem; }
+.seo-metric-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--line); }
+.seo-metric-strip > div { display: grid; gap: .2rem; padding: .85rem 1rem; }
+.seo-metric-strip > div + div { border-left: 1px solid var(--line); }
+.seo-metric-strip strong { font-family: var(--mono); font-size: 1.35rem; color: var(--ink); }
+.seo-metric-strip span { color: var(--text-muted); font-size: .7rem; }
+.responsive-table { width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: thin; }
+.responsive-table table { min-width: 44rem; }
+.responsive-table summary { max-width: 25rem; cursor: pointer; overflow-wrap: anywhere; }
+.page-inspection { max-width: 36rem; padding: .75rem 0; color: var(--text-muted); }
+.evidence-list, .issue-list, .deployment-list, .recommendation-list { display: grid; gap: .75rem; }
+.evidence-row { display: grid; gap: .45rem; min-width: 0; padding: .8rem 0; border-top: 1px solid var(--line-soft); }
+.evidence-row > span { color: var(--text-muted); font-size: .75rem; overflow-wrap: anywhere; }
+.evidence-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem; color: var(--text-muted); font-family: var(--mono); font-size: .65rem; }
+.evidence-details summary, .keyword-clusters summary { min-height: 2.75rem; padding: .65rem 0; color: var(--cyan); cursor: pointer; }
+.evidence-details pre { max-height: 24rem; overflow: auto; padding: .8rem; background: var(--surface); color: var(--text-muted); font-family: var(--mono); font-size: .68rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.issue-row { display: grid; grid-template-columns: minmax(0, 1fr) 10rem; gap: 1rem; padding: .85rem 0; border-top: 1px solid var(--line-soft); }
+.issue-row > div { display: grid; gap: .4rem; min-width: 0; }
+.issue-label { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.issue-label code { color: var(--text-muted); font-size: .65rem; }
+.issue-row strong { font-size: .8rem; }
+.break-url { overflow-wrap: anywhere; word-break: break-word; }
+.keyword-clusters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; }
+.keyword-clusters details { border-top: 1px solid var(--line-soft); }
+.keyword-clusters summary { display: flex; justify-content: space-between; gap: .75rem; }
+.keyword-clusters summary span, .keyword-clusters li { color: var(--text-muted); font-size: .75rem; }
+.keyword-clusters ul { margin: 0; padding: 0 0 .8rem 1.1rem; }
+.domain-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin-bottom: .8rem; }
+.domain-list > div { display: grid; gap: .2rem; padding: .7rem; background: var(--surface); }
+.domain-list span { color: var(--text-muted); font-size: .7rem; }
+.deployment-row, .recommendation-row, .review-row { padding: 1rem 0; border-top: 1px solid var(--line); }
+.deployment-top, .recommendation-top, .review-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+.deployment-top h3, .recommendation-top h3 { margin: .5rem 0 .25rem; }
+.deployment-top p, .deployment-top > span { color: var(--text-muted); font-size: .72rem; overflow-wrap: anywhere; }
+.deployment-stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; margin: 1rem 0; }
+.deployment-stages span { padding: .55rem; border: 1px solid var(--line); color: var(--text-muted); font-size: .68rem; }
+.deployment-stages .stage-done { border-color: var(--cyan-dark); color: var(--cyan); }
+.seo-two-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.review-response { display: grid; gap: .65rem; margin-top: .8rem; }
+.review-row p { margin: .7rem 0; color: var(--text-muted); }
+.citation-list { display: grid; gap: .4rem; margin: 0; padding-left: 1.1rem; overflow-wrap: anywhere; }
+.compact-result-list { display: grid; gap: .3rem; }
+.compact-result-list > div { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: .5rem; padding: .45rem 0; border-top: 1px solid var(--line-soft); }
+.compact-result-list span { color: var(--text-muted); font-size: .7rem; }
+.recommendation-row > p { color: var(--text-muted); line-height: 1.65; }
+.recommendation-top > div { min-width: 0; }
+.decay-comparison { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin: .8rem 0; }
+.decay-comparison > div { display: grid; gap: .2rem; padding: .65rem; background: var(--surface); }
+.decay-comparison span { color: var(--text-muted); font-size: .68rem; }
+.muted { color: var(--text-muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+@media (max-width: 1000px) {
+  .form-grid-3 { grid-template-columns: 1fr 1fr; }
+  .form-grid-3 .button-alignment { grid-column: 1 / -1; }
+  .seo-two-column { grid-template-columns: 1fr; }
+}
+@media (max-width: 700px) {
+  .advanced-seo-sitebar, .workspace-heading, .deployment-top, .recommendation-top { display: grid; }
+  .advanced-seo-siteactions { justify-content: space-between; }
+  .advanced-seo-selector { flex: 1 1 100%; }
+  .advanced-seo-selector select { width: 100%; max-width: none; }
+  .form-grid-2, .form-grid-3, .keyword-clusters, .domain-list, .decay-comparison { grid-template-columns: 1fr; }
+  .seo-metric-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .seo-metric-strip > div + div { border-left: 0; }
+  .seo-metric-strip > div:nth-child(even) { border-left: 1px solid var(--line); }
+  .seo-metric-strip > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .issue-row { grid-template-columns: 1fr; }
+  .deployment-stages { grid-template-columns: 1fr 1fr; }
+  .compact-result-list > div { grid-template-columns: 2.5rem minmax(0, 1fr); }
+  .compact-result-list > div span:last-child { grid-column: 2; }
+  .tab-list button { min-height: 44px; }
+}

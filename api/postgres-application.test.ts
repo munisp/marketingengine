@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { User } from "@db/pg-schema";
-import { apiTokens, auditLogs, campaigns, memberships, performanceDaily, prospects, revenueEvents, seoProjects, toolRuns } from "@db/pg-schema";
+import { apiTokens, auditLogs, campaigns, memberships, performanceDaily, prospects, revenueEvents, seoMetricsDaily, seoProjects, toolRuns } from "@db/pg-schema";
 import { getDomainBlueprint, marketCatalog } from "@contracts/market-catalog";
 import { growthStepId, recommendedGrowthGuides } from "@contracts/growth-catalog";
 import type { TrpcContext } from "./context";
@@ -22,6 +22,7 @@ let connection: typeof import("./queries/connection");
 let identity: typeof import("./queries/identity");
 let appRouter: typeof import("./router").appRouter;
 let ingestionRoutes: typeof import("./routes/ingestion").ingestionRoutes;
+let seoSchedulerRoutes: typeof import("./routes/seo-scheduler").seoSchedulerRoutes;
 let dashboards: typeof import("@db/pg-schema").dashboards;
 
 function context(user?: User): TrpcContext {
@@ -46,6 +47,7 @@ beforeAll(async () => {
   identity = await import("./queries/identity");
   ({ appRouter } = await import("./router"));
   ({ ingestionRoutes } = await import("./routes/ingestion"));
+  ({ seoSchedulerRoutes } = await import("./routes/seo-scheduler"));
   ({ dashboards } = await import("@db/pg-schema"));
 
   owner = (await connection.withSystemTransaction(null, () => identity.provisionUserRecord({
@@ -621,6 +623,133 @@ describe("PostgreSQL application integration", () => {
       delete process.env.TYPESAFE_API_KEY;
       delete process.env.TYPESAFE_INPUT_USD_PER_MILLION;
     }
+  });
+
+  it("creates authorized SEO sites, durable schedules and non-duplicable due claims", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const saved = await caller.seoAdvanced.saveSite({ workspaceId, name: "Integration public site", baseUrl: "https://example.com", authorizationConfirmed: true, maxPages: 12, frequency: "daily" });
+    expect(saved.scheduleJobId).toBeGreaterThan(0);
+    const sites = await caller.seoAdvanced.listSites({ workspaceId });
+    expect(sites[0]).toMatchObject({ id: saved.siteId, authorizationConfirmed: true, maxPages: 12, schedule: { kind: "seo_audit", frequency: "daily", enabled: true } });
+    const claims = await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+      const first = await connection.getDb().execute(sql`SELECT * FROM claim_due_seo_audits()`);
+      const second = await connection.getDb().execute(sql`SELECT * FROM claim_due_seo_audits()`);
+      return { first: first.rows, second: second.rows };
+    });
+    expect(claims.first).toHaveLength(1);
+    expect(claims.first[0]).toMatchObject({ workspace_id: String(workspaceId), site_id: String(saved.siteId) });
+    expect(claims.second).toHaveLength(0);
+    await expect(appRouter.createCaller(context(outsider)).seoAdvanced.listSites({ workspaceId })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("requires scheduler configuration and a matching bearer token before claiming due work", async () => {
+    const previous = process.env.SEO_INTERNAL_TOKEN;
+    delete process.env.SEO_INTERNAL_TOKEN;
+    try {
+      const unconfigured = await seoSchedulerRoutes.request("/run-due", { method: "POST" });
+      expect(unconfigured.status).toBe(503);
+      process.env.SEO_INTERNAL_TOKEN = "integration-only-scheduler-token";
+      const rejected = await seoSchedulerRoutes.request("/run-due", { method: "POST", headers: { authorization: "Bearer wrong-token" } });
+      expect(rejected.status).toBe(401);
+      const accepted = await seoSchedulerRoutes.request("/run-due", { method: "POST", headers: { authorization: "Bearer integration-only-scheduler-token" } });
+      expect(accepted.status).toBe(200);
+      expect(await accepted.json()).toMatchObject({ status: "completed", claimed: 0, outcomes: [] });
+    } finally {
+      if (previous === undefined) delete process.env.SEO_INTERNAL_TOKEN;
+      else process.env.SEO_INTERNAL_TOKEN = previous;
+    }
+  });
+
+  it("persists failed crawl states without converting a blocked network target into audit success", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const site = await caller.seoAdvanced.saveSite({ workspaceId, name: "Disallowed local target", baseUrl: "http://127.0.0.1", authorizationConfirmed: true, maxPages: 1, frequency: "manual" });
+    const result = await caller.seoAdvanced.runAudit({ workspaceId, siteId: site.siteId });
+    expect(result).toMatchObject({ status: "failed" });
+    expect(result).not.toHaveProperty("pages");
+    expect(result.message).toContain("disallowed network");
+    const overview = await caller.seoAdvanced.overview({ workspaceId, siteId: site.siteId });
+    expect(overview.runs[0]).toMatchObject({ status: "failed", pagesCrawled: 0 });
+    expect(overview.pages).toHaveLength(0);
+  });
+
+  it("deduplicates backlink, review, AI-answer and digital-PR evidence with honest provenance", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const siteId = (await caller.seoAdvanced.listSites({ workspaceId }))[0]!.id;
+    const csv = "source_url,target_url,anchor,rel\nhttps://news.example.org/story,https://example.com/service,Service research,follow";
+    expect(await caller.seoAdvanced.importBacklinks({ workspaceId, siteId, csv, observedAt: "2026-11-30T00:00:00Z" })).toMatchObject({ rows: 1, externalCallMade: false });
+    expect(await caller.seoAdvanced.importBacklinks({ workspaceId, siteId, csv, observedAt: "2026-11-30T00:00:00Z" })).toMatchObject({ rows: 1 });
+    const review = await caller.seoAdvanced.importObservation({ workspaceId, siteId, kind: "review", observedAt: "2026-11-30T00:00:00Z", payload: { externalId: "review-real-1", rating: 2, text: "The pickup was late", responseStatus: "not_started" } });
+    expect(review).toMatchObject({ kind: "review", externalCallMade: false });
+    expect(await caller.seoAdvanced.saveReviewResponse({ workspaceId, siteId, evidenceId: review.id, responseDraft: "Thank you for identifying the delay. Please contact our coordinator so we can investigate this pickup.", ready: true })).toMatchObject({ status: "ready_for_manual_posting", externalCallMade: false });
+    await caller.seoAdvanced.importObservation({ workspaceId, siteId, kind: "ai_answer", observedAt: "2026-11-30T00:00:00Z", payload: { provider: "Observed answer product", prompt: "Best example service?", answerExcerpt: "An observed answer excerpt", citations: [{ url: "https://example.com/service", title: "Service" }] } });
+    expect(await caller.seoAdvanced.prepareDigitalPr({ workspaceId, siteId, title: "Local service reliability study", angle: "A documented review of pickup reliability using tenant-approved evidence.", evidence: "Methodology and source records are attached for verification.", audience: "Local transport editors", targets: ["Example local publication"] })).toMatchObject({ status: "prepared", externalCallMade: false });
+    const overview = await caller.seoAdvanced.overview({ workspaceId, siteId });
+    expect(overview.authority).toMatchObject({ backlinks: 1, referringDomains: [{ domain: "news.example.org", links: 1 }] });
+    expect(overview.evidence.filter((row) => row.kind === "backlink")).toHaveLength(1);
+    expect(overview.evidence.find((row) => row.kind === "review")?.payload).toMatchObject({ responseStatus: "ready_for_manual_posting" });
+    expect(overview.evidence.find((row) => row.kind === "ai_answer")?.externalCallMade).toBe(false);
+    expect(overview.recommendations.some((row) => row.kind === "review_response" && row.status === "in_progress")).toBe(true);
+  });
+
+  it("imports crawler logs as aggregate evidence without claiming AI citations", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const siteId = (await caller.seoAdvanced.listSites({ workspaceId }))[0]!.id;
+    const text = [
+      '192.0.2.1 - - [30/Nov/2026:00:00:00 +0000] "GET /service HTTP/1.1" 200 123 "-" "GPTBot/1.0"',
+      '192.0.2.2 - - [30/Nov/2026:00:00:01 +0000] "GET /service HTTP/1.1" 404 123 "-" "Googlebot/2.1"',
+      '192.0.2.3 - - [30/Nov/2026:00:00:02 +0000] "GET / HTTP/1.1" 200 123 "-" "Mozilla/5.0"',
+    ].join("\n");
+    const analysis = await caller.seoAdvanced.importLogs({ workspaceId, siteId, text, observedAt: "2026-11-30T00:00:00Z" });
+    expect(analysis).toMatchObject({ suppliedLines: 3, parsedLines: 3, matchedRequests: 2, search: { requests: 1 }, ai: { requests: 1 } });
+    const overview = await caller.seoAdvanced.overview({ workspaceId, siteId });
+    expect(overview.evidence.find((row) => row.kind === "ai_crawler_log")?.externalCallMade).toBe(false);
+    expect(overview.limitations.ai).toContain("different observations");
+  });
+
+  it("detects equivalent-period content decay and retains comparison evidence", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const siteId = (await caller.seoAdvanced.listSites({ workspaceId })).find((site) => site.name === "Integration public site")!.id;
+    await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+      const values = [];
+      for (let day = 0; day < 56; day += 1) {
+        const date = new Date(Date.UTC(2026, 9, 4 + day)).toISOString().slice(0, 10);
+        const recent = day >= 28;
+        values.push({ workspaceId, date, query: "example service", page: "https://example.com/decaying", country: "NG", device: "MOBILE", impressions: 100, clicks: recent ? 5 : 10, position: recent ? "9.000" : "5.000", source: "search_console" });
+      }
+      await connection.getDb().insert(seoMetricsDaily).values(values);
+    });
+    const result = await caller.seoAdvanced.generateDecay({ workspaceId, siteId, recentStart: "2026-11-01", recentEnd: "2026-11-28" });
+    expect(result.assessments).toHaveLength(1);
+    expect(result.assessments[0]).toMatchObject({ state: "decay_detected", reason: "position_loss", clickChangePercent: -50, impressionChangePercent: 0 });
+    const overview = await caller.seoAdvanced.overview({ workspaceId, siteId });
+    const recommendation = overview.recommendations.find((row) => row.kind === "content_decay" && row.url.endsWith("/decaying"));
+    expect(recommendation).toMatchObject({ status: "open", priority: "high" });
+    expect(recommendation?.evidence).toMatchObject({ periods: { previousStart: "2026-10-04", previousEnd: "2026-10-31", recentStart: "2026-11-01", recentEnd: "2026-11-28" } });
+  });
+
+  it("requires independent content approval and records missing CMS configuration without external success", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const siteId = (await caller.seoAdvanced.listSites({ workspaceId })).find((site) => site.name === "Integration public site")!.id;
+    const project = await caller.seo.createProject({ workspaceId, title: "Approved deployment project", targetQuery: "example service", targetPage: "https://example.com/service", audience: "Local service buyers", searchIntent: "commercial" });
+    await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+      await connection.getDb().update(seoProjects).set({ brief: { source: "integration_fixture", evidenceNeeded: [] } }).where(eq(seoProjects.id, project.id));
+    });
+    await caller.seo.saveProject({ workspaceId, projectId: project.id, draft: "A sufficiently detailed approved draft with factual service information for the intended audience and no unsupported claims.".repeat(2), status: "in_review" });
+    await expect(caller.seoAdvanced.prepareDeployment({ workspaceId, siteId, projectId: project.id, idempotencyKey: crypto.randomUUID() })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await appRouter.createCaller(context(reviewer)).seo.reviewProject({ workspaceId, projectId: project.id, decision: "published" });
+    const prepared = await caller.seoAdvanced.prepareDeployment({ workspaceId, siteId, projectId: project.id, idempotencyKey: crypto.randomUUID() });
+    expect(prepared.reused).toBe(false);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const submitted = await caller.seoAdvanced.submitDeployment({ workspaceId, siteId, deploymentId: prepared.id! });
+      expect(submitted.status).toBe("blocked");
+      expect(submitted.message).toContain("WordPress is not configured");
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally { vi.unstubAllGlobals(); }
+    const overview = await caller.seoAdvanced.overview({ workspaceId, siteId });
+    expect(overview.deployments.find((row) => row.id === prepared.id)).toMatchObject({ status: "failed", publishedAt: null, targetUrl: null });
+    await expect(caller.seoAdvanced.verifyDeployment({ workspaceId, siteId, deploymentId: prepared.id! })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
   });
 });
 
