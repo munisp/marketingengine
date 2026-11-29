@@ -52,7 +52,7 @@ describe("production PostgreSQL CRUD adapter", () => {
     const tables = (Object.values(schema) as unknown[]).filter(
       (value): value is PgTable => is(value, PgTable),
     );
-    expect(tables).toHaveLength(29);
+    expect(tables).toHaveLength(32);
 
     const result = await client.query<{ table_name: string; column_name: string }>(`
       SELECT table_name, column_name

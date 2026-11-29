@@ -28,6 +28,16 @@ This avoids three common failure modes: treating ad-platform-reported revenue as
 - Approval execution claims a proposal once, rechecks brand/spend-cap rules, requires matching connection write access and provider-specific write enablement, and updates the local campaign only after provider acceptance. Validate-only proposals never call a provider.
 - Provider helpers use bounded responses, timeouts, no redirects, credential-safe errors, and no automatic retry of billed or side-effecting calls. Missing configuration is `blocked`; a rejected attempted request is `failed`; neither is reported as success.
 
+### Jev decision gateway
+
+- `/decisions` exposes seven bounded TypeSafe/Jev workflows: engager/inbound triage, SEO workflow and quality, video moments/storyboards, creative classification/QA, approval reviewer triage, Kimi task routing, and local-service matching.
+- `decision_policies` stores each tenant's `shadow` or `advisory` mode, requested model, route-confidence threshold, question-set version, and enabled state. There is deliberately no autonomous mode. A run snapshots its policy so later edits do not rewrite history.
+- `decision_runs` stores a SHA-256 compact-state hash rather than duplicating raw prospect/task content, plus bounded answers, route, confidence, requested/resolved model, tokens, latency, calculated USD cost, `externalCallMade`, errors, and human review disposition. `service_requests` stores deterministic match and quote outcomes.
+- The TypeSafe adapter makes one deliberate `POST /v1/systemone` request through the shared bounded HTTP helper. It validates Choice, Score, and Noul answers against server-owned question sets, rejects unknown choices, and never automatically retries a billed call. The API key is server-side only.
+- Jev receives compact, explicitly untrusted evidence. Low route confidence or a high review Noul forces a clarify/human route. Arithmetic, ROI, dates, spend caps, suppression, permissions, provider eligibility, and quotes stay in application code. Human accept/override records a final route but does not execute it.
+- Engager suppression runs before TypeSafe. Approval triage never changes approval status or calls an ad provider. Video/creative decisions never clear rights or start production. SEO publication and outbound sending remain separate governed workflows. Local-service prices come only from versioned code-owned rate cards, zones, minimum hours, and urgency multipliers.
+- Kimi remains responsible for open-ended writing and synthesis; Jev only selects bounded routes and checks. Spark, Ray, Flink, and Temporal are not placed on the synchronous decision path.
+
 ### Event plane
 
 Kafka is the only primary event backbone. The versioned contract is `marketing.facts.v1`; its JSON Schema rejects unknown fields and applies fact-specific requirements.
@@ -81,6 +91,7 @@ TypeScript is used for the product shell and hosted application adapter. This do
 | Technology | Role |
 | --- | --- |
 | PostgreSQL | Production control plane, workflow records, RLS-protected facts |
+| TypeSafe/Jev | Bounded shadow/advisory classifications with tenant policy and decision-cost provenance |
 | ClickHouse | Deduplicated analytical serving |
 | Delta Lake + Parquet | Durable, versioned lakehouse facts |
 | Kafka | Primary event backbone |
@@ -112,7 +123,7 @@ TypeScript is used for the product shell and hosted application adapter. This do
 - TigerBeetle transfer IDs are deterministic.
 - Temporal activities separate external reads from idempotent persistence.
 - No automatic retry is applied to billed or side-effecting AI/provider calls.
-- Media and outbound runs use tenant-scoped idempotency keys; approval execution uses an atomic `approved → executing` claim before any provider mutation.
+- Media, outbound, and TypeSafe decision runs use tenant-scoped idempotency keys; approval execution uses an atomic `approved → executing` claim before any provider mutation. Decision runs atomically claim a `running` row before the billed request, so sequential reuse and concurrent submission both avoid a second provider call.
 - Stored files persist object keys, while short-lived download URLs are generated only on demand. Transient provider media URLs are downloaded and stored, never treated as permanent object keys.
 
 ## Production boundary

@@ -10,6 +10,7 @@ const Creative = lazy(() => import("@/pages/Creative"));
 const Seo = lazy(() => import("@/pages/Seo"));
 const Video = lazy(() => import("@/pages/Video"));
 const Growth = lazy(() => import("@/pages/Growth"));
+const Decisions = lazy(() => import("@/pages/Decisions"));
 const Approvals = lazy(() => import("@/pages/Approvals"));
 const Data = lazy(() => import("@/pages/Data"));
 const Dashboards = lazy(() => import("@/pages/Dashboards"));
@@ -32,6 +33,7 @@ export default function App() {
           <Route path="seo" element={<Seo />} />
           <Route path="video" element={<Video />} />
           <Route path="growth" element={<Growth />} />
+          <Route path="decisions" element={<Decisions />} />
           <Route path="approvals" element={<Approvals />} />
           <Route path="data" element={<Data />} />
           <Route path="dashboards" element={<Dashboards />} />

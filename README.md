@@ -21,6 +21,8 @@ This repository is an implementation candidate, not a claim that every external 
 - Post-to-video with Kimi storyboards, rights approval, configured Kie/ElevenLabs/fal/Tesseract runs, real task IDs, status refresh, and object-key media outputs.
 - Permissioned engager imports, restricted Apollo enrichment, suppression controls, second-person outbound approval, and idempotent Resend sending.
 - Configured Meta insights and Google Ads search-term reads plus approval-gated Meta/Google campaign mutations with accurate external-call provenance.
+- TypeSafe/Jev decision gateway with tenant shadow/advisory policies, seven bounded routing workflows, human accept/override review, idempotency, compact-state hashes, model/token/latency/cost provenance, and no direct downstream execution.
+- Deterministic suppression checks, local-service eligibility and rate-card quotes; Jev never sends outreach, publishes content, clears rights, approves proposals, calculates ROI, or mutates ad platforms.
 - Dashboard builder, saved structured queries, tokenized embeds, scheduled internal jobs, and scoped API tokens.
 - Go TigerBeetle/Mojaloop ledger bridge, Rust DataFusion/Parquet query service, and Python Temporal/Flink/Spark/Ray/Sedona workers.
 - PostgreSQL migrations with forced RLS, composite tenant foreign keys, coarse-geo restrictions, and allocator-only Kubecost quarantine.
@@ -79,7 +81,7 @@ Responsibilities and fact contracts are detailed in [Architecture](docs/ARCHITEC
 | `src/` | React product interface and PWA |
 | `api/` | Hono/tRPC application, analytics, ingestion, identity, approvals, storage |
 | `contracts/` | Shared connector, workflow, warehouse, and CSV contracts |
-| `db/` | The 29-table PostgreSQL/Drizzle application schema |
+| `db/` | The 32-table PostgreSQL/Drizzle application schema |
 | `deploy/postgres/` | PostgreSQL migrations, RLS, identity functions, and runtime grants |
 | `deploy/events/` | Versioned Kafka JSON Schema |
 | `deploy/clickhouse/` | Analytical tables |
@@ -125,14 +127,14 @@ pytest
 
 Current local results:
 
-- 56 application tests pass across nine files, including 14 PostgreSQL application integration tests, 15 SEO/growth/media/ad-provider contract tests, five schema/CRUD/RLS adapter tests, and signed Keycloak/JWKS verification.
+- 62 application tests pass across eleven files, including 16 PostgreSQL application integration tests, 19 SEO/growth/media/ad-provider/TypeSafe/decision contract tests, five schema/CRUD/RLS adapter tests, and signed Keycloak/JWKS verification.
 - 10 Python analytics/workflow tests pass; Python source compilation and Temporal workflow/schedule imports succeed.
-- Seven PostgreSQL migrations apply; 23 database checks pass against 29 tables with RLS enabled and forced.
+- Eight PostgreSQL migrations apply; 30 database checks pass against 32 tables with RLS enabled and forced.
 - Go module resolution, formatting, module-tidiness comparison, tests, and vet pass with a committed `go.sum`.
 - Rust formatting, four tests, and strict Clippy pass on Rust 1.88 with a committed `Cargo.lock`.
 - Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles.
 - The isolated production bundle cold-starts without adjacent `node_modules` and passes health, readiness, shell, tRPC, and complete demo-bootstrap checks against PostgreSQL.
-- Desktop browser acceptance passes for 14 application/login routes; mobile acceptance covers 10 routes, navigation, and zero horizontal overflow. Both complete with zero console, page, or HTTP errors.
+- Desktop browser acceptance passes for 15 application/login routes; mobile acceptance covers the same 15 routes, navigation, and zero horizontal overflow. Both complete with zero console, page, or HTTP errors. The gateway additionally passes seven-tab, read-only policy, local-service control, and mobile-navigation checks.
 - The seeded SEO ledger reconciles exactly to $1,929.60 warehouse revenue, $180 content cost, $1,749.60 net contribution, and 972.0% ROI in both the API and browser KPI cards; zero-cost ROI remains unavailable.
 - Application lint, TypeScript, and production build pass.
 - The production dependency audit reports zero known vulnerabilities, and the source/configuration credential scan reports no high-confidence embedded credentials.
@@ -147,11 +149,11 @@ For self-hosted SSO, build the browser bundle with `VITE_AUTH_MODE=keycloak` and
 
 ## Persistence boundary
 
-PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 29-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
+PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 32-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
 
 `api/queries/connection.ts` binds each public or authenticated tRPC call to a system or tenant transaction on one pooled connection. Tenant operations use parameterized transaction-local RLS context, nested onboarding uses savepoints, and failures roll back. System transactions do not bypass RLS; only narrowly scoped identity, onboarding, published-dashboard, and API-token discovery functions use `SECURITY DEFINER`. `deploy/postgres/runtime-grants.sql` grants the restricted runtime role its required table, sequence, and function access.
 
-Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Fourteen additional application tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, SEO/video/outbound governance, provider provenance, and single-claim approval execution through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
+Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Sixteen additional application tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, SEO/video/outbound governance, provider provenance, single-claim approval execution, all seven mocked TypeSafe decision workflows, pre-provider suppression, deterministic quotes, human overrides, and decision idempotency through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
 
 Creative files belong in object storage. The application persists object keys, not expiring URLs, database blobs, repository files, or `localStorage` content.
 
@@ -163,6 +165,7 @@ Creative files belong in object storage. The application persists object keys, n
 - Implemented adapters persist whether an external call was actually made. Unsupported catalog tools remain explicitly blocked or route to a governed module.
 - Kimi website AI is text/LLM only. Image, avatar, voice, transcription, and video use separate configured provider adapters.
 - Billed or side-effecting AI/provider calls are not automatically retried.
+- TypeSafe runs persist requested/resolved model, policy mode, usage, latency, calculated cost, route confidence, and `externalCallMade`. Mocked decision contracts are not live TypeSafe acceptance; shadow/advisory recommendations never execute downstream actions.
 - Mojaloop party lookup, quotes, JWS, and settlement are never simulated.
 - Unlabeled Kubecost allocations are quarantined, not discarded or guessed into a tenant.
 

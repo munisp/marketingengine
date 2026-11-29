@@ -132,14 +132,53 @@ try {
   }
   results.push("all seven growth tables reject cross-tenant reads");
 
+  await db.query("SELECT set_config('app.workspace_id', '101', false)");
+  const decisionPolicy = await db.query(`INSERT INTO decision_policies
+    (workspace_id, use_case, mode, model, min_confidence)
+    VALUES (101, 'engager_triage', 'shadow', 'jev-1.14.0', 0.75) RETURNING id`);
+  const completedDecision = await db.query(`INSERT INTO decision_runs
+    (workspace_id, policy_id, requested_by, use_case, subject_type, subject_id, idempotency_key, state_hash,
+     status, mode, requested_model, resolved_model, question_set_version, min_confidence, answers,
+     recommended_route, confidence, input_tokens, output_tokens, latency_ms, cost_usd, external_call_made, completed_at)
+    VALUES (101, ${decisionPolicy.rows[0].id}, 1, 'engager_triage', 'prospect', '${prospect.rows[0].id}', 'decision-verification-one',
+     repeat('a', 64), 'completed', 'shadow', 'jev-1.14.0', 'jev-1.14.0', 1, 0.75,
+     '{"route":{"choice":"sales","confidence":0.91},"needs_review":{"noul":0}}', 'sales', 0.91,
+     120, 0, 44, 0.00000504, true, now()) RETURNING id`);
+  await db.query(`INSERT INTO service_requests
+    (workspace_id, decision_run_id, requested_by, request_text, zone, requested_hours, urgent, service_type, status, quote, idempotency_key)
+    VALUES (101, ${completedDecision.rows[0].id}, 1, 'Synthetic verification request', 'central', 1, false, 'plumbing', 'matched',
+     '{"currency":"USD","amount":145}', 'service-verification-one')`);
+  results.push("three decision policy, run and local-service tenant tables");
+
+  await expectRejection("decision policy rejects autonomous mode", () => db.query(`INSERT INTO decision_policies
+    (workspace_id, use_case, mode) VALUES (101, 'seo_workflow', 'autonomous')`));
+  await expectRejection("completed decision requires provider provenance", () => db.query(`INSERT INTO decision_runs
+    (workspace_id, policy_id, requested_by, use_case, subject_type, subject_id, idempotency_key, state_hash,
+     status, mode, requested_model, question_set_version, min_confidence)
+    VALUES (101, ${decisionPolicy.rows[0].id}, 1, 'engager_triage', 'prospect', '1', 'decision-no-provenance', repeat('b', 64),
+     'completed', 'shadow', 'jev-latest', 1, 0.7)`));
+  await expectRejection("accepted review cannot change recommended route", () => db.query(`UPDATE decision_runs
+    SET review_disposition = 'accepted', final_route = 'support', reviewed_by = 3, reviewed_at = now()
+    WHERE id = ${completedDecision.rows[0].id}`));
+  await expectRejection("matched service requires deterministic quote", () => db.query(`INSERT INTO service_requests
+    (workspace_id, requested_by, request_text, zone, requested_hours, service_type, status, idempotency_key)
+    VALUES (101, 1, 'Missing quote', 'central', 1, 'plumbing', 'matched', 'service-no-quote')`));
+
+  await db.query("SELECT set_config('app.workspace_id', '202', false)");
+  for (const table of ["decision_policies", "decision_runs", "service_requests"]) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must be tenant isolated`);
+  }
+  results.push("all three decision tables reject cross-tenant reads");
+
   const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
     WHERE schemaname = 'public' ORDER BY tablename`);
-  assert.equal(tables.rows.length, 29);
+  assert.equal(tables.rows.length, 32);
   assert.ok(tables.rows.every((table) => table.rowsecurity));
   const forced = await db.query(`SELECT relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relforcerowsecurity`);
   assert.deepEqual(forced.rows, []);
-  results.push("29 tables with RLS enabled and forced");
+  results.push("32 tables with RLS enabled and forced");
 
   console.log(`PostgreSQL verification passed (${results.length} checks)`);
   for (const result of results) console.log(`  ✓ ${result}`);

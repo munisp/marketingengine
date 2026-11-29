@@ -30,6 +30,23 @@ A runtime-dependent status is not a claim of live provider acceptance. Mocked HT
 | Full-cost ROI | Spend, revenue, LTV, AI/media/creator/payment/infrastructure costs | Implemented |
 | Multi-tenant measurement | Workspaces, memberships, campaign owners, transaction-scoped PostgreSQL RLS, tenant event keys | Implemented |
 
+## Jev / TypeSafe decision recommendations
+
+The second reviewed video, https://youtu.be/4mTLpuQpB80, motivates putting a bounded classifier before expensive generation and operational queues. Its demonstrations establish feasibility, not universal accuracy, latency, cost savings, revenue lift, or a safe autonomous trading/browser-control pattern. Current TypeSafe capabilities and limits are taken from official documentation; live TypeSafe acceptance remains credential-dependent.
+
+| Recommended use case | Product implementation | Status |
+| --- | --- | --- |
+| Engager and inbound-lead triage | Suppression first; intent, urgency, risk, review Noul, and sales/support/nurture/clarify route; no send | Runtime-dependent |
+| SEO routing and bounded content checks | Refresh/consolidate/rewrite/evidence/human routes with intent and evidence readiness; code retains Search Console and ROI arithmetic | Runtime-dependent |
+| Video moments and storyboards | Supplied-moment hook, standalone clarity, risk, and short-form/storyboard/human route; no rights or production change | Runtime-dependent |
+| Creative classification and pre-flight QA | Awareness, claim risk, format/copy evidence, and review route; no legal clearance | Runtime-dependent |
+| Approval reviewer assistance | Evidence gap, risk, and reviewer-specialization route; approval/provider state remains unchanged | Runtime-dependent |
+| Kimi routing and bounded verification | No-model/evidence/Kimi/clarify/specialist route plus a bounded output-check selection; no generation loop | Runtime-dependent |
+| Local-service matching and instant quote | Jev service classification followed by code-owned eligibility, minimum hours, zone, urgency, and rate-card arithmetic | Runtime-dependent |
+| Shadow then advisory operation | Per-tenant policies, confidence thresholds, run snapshots, model/usage/latency/cost provenance, human accept/override, and calibration metrics | Implemented locally; live provider runtime-dependent |
+
+All decision runs are tenant-isolated and idempotent. No policy offers autonomous external execution. Mocked responses test request/response contracts and governance only.
+
 ## Graphed workflow coverage
 
 | Graphed capability/workflow | Product mapping | Status |
@@ -59,6 +76,8 @@ A runtime-dependent status is not a claim of live provider acceptance. Mocked HT
 - The SEO opportunity score is a transparent prioritization heuristic, not a traffic or revenue forecast.
 - Meta and Google reads return provider data to the tool ledger without silently overwriting local warehouse facts.
 - Provider writes update the local campaign registry only after provider acceptance.
+- Jev route confidence is not a conversion probability, revenue forecast, legal clearance, or approval. Decision cost is calculated from persisted usage and the configured input-token price; actual operational savings and downstream tenant outcomes require separate measurement.
+- Local-service quotes are deterministic estimates from the application's rate card, not provider-accepted bookings or Jev-generated prices.
 
 ## Parity conclusion
 

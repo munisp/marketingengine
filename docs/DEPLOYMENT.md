@@ -33,7 +33,7 @@ Create secrets through the cluster secret manager, using the names referenced by
 - `marketing-control-plane`: application PostgreSQL `database-url` using the restricted runtime role.
 - `marketing-postgres`: allocator `dsn`.
 - `marketing-kimi`: optional `api-key` and `base-url`.
-- `marketing-provider-credentials`: optional server-only Search Console, Firecrawl, Apollo, Resend, media, Meta, and Google Ads settings. The web deployment imports this secret with `optional: true`; use `.env.example` as the key checklist and enable only providers whose accounts and API versions have been accepted.
+- `marketing-provider-credentials`: optional server-only TypeSafe, Search Console, Firecrawl, Apollo, Resend, media, Meta, and Google Ads settings. The web deployment imports this secret with `optional: true`; use `.env.example` as the key checklist and enable only providers whose accounts and API versions have been accepted.
 - `kafka-client`: SASL `username` and `password`.
 - `redis-client`: `password`; `redis-tls`: Redis TLS material.
 - `mojaloop-adapter`: optional scheme-adapter `url` and `source-fsp`.
@@ -57,13 +57,15 @@ npm run test:postgres
 
 Create separate migration, `marketing_runtime`, and allocator roles through the environment's role/secret manager before applying the grant script. `marketing_runtime` must be a login role for the application but must not be a superuser, table owner, or `BYPASSRLS` role. The grant script intentionally does not create the role or assign a password.
 
-The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 29-table Drizzle mapping is in `db/pg-schema.ts`.
+The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 32-table Drizzle mapping is in `db/pg-schema.ts`.
 
 Configure the application's `DATABASE_URL` with the restricted PostgreSQL runtime role. Other URL schemes are rejected before a pool is created. The application integration suite covers real tRPC/REST calls, onboarding, nested savepoints, scoped token ingestion, published embeds, and complete demo seeding through the PostgreSQL wire protocol. Repeat migration, grants, CRUD, upsert, shared-cost, tenant-isolation, and quarantine checks with the real target role hierarchy; local PGlite verification does not replace that environment test.
 
 ## Provider credentials and write enablement
 
 Register each workspace connection in **Data & sources** with its exact external account/property ID. Connection metadata does not contain an access token and does not prove connectivity. Supply credentials through `marketing-provider-credentials` or the host secret manager, then run the provider's deliberate read or governed workflow.
+
+- TypeSafe requires `TYPESAFE_API_KEY`. `TYPESAFE_MODEL` supplies the default alias, while each tenant policy can pin a calibrated model version. `TYPESAFE_INPUT_USD_PER_MILLION` is an application cost-measurement setting, not a permanent pricing assertion; reconcile it with current official pricing. Start every use case in `shadow`, evaluate labeled tenant outcomes and option-order sensitivity, then permit `advisory` only with accountable human review. Neither mode executes downstream actions. Confirm the resolved response model, usage, latency, cost, and `externalCallMade` on live acceptance.
 
 - Search Console requires `SEARCH_CONSOLE_ACCESS_TOKEN`; the connection's external account is the exact verified site property or `sc-domain` identifier.
 - Firecrawl, Apollo, and Resend use their server-side API settings. Apollo personal-contact revelation is disabled in source. Resend also requires a verified `RESEND_FROM_EMAIL`.
@@ -133,6 +135,7 @@ Deploy OpenSearch, Wazuh, and OpenCTI in the security namespace. Configure authe
 - Real Keycloak/APISIX/open-appsec SSO, bearer, claim, and spoofing tests pass.
 - Real object-storage upload/read/delete passes and only keys persist.
 - Live Kimi structured output and quota degradation pass without a hardcoded model ID.
+- Live TypeSafe Choice/Score/Noul responses pass contract validation; shadow/advisory calibration, idempotency, human override, model pinning, and decision-cost reconciliation are accepted without any direct downstream execution.
 - Every implemented provider passes mocked contract tests and a real low-risk account rehearsal; providers without an implemented adapter remain `blocked`.
 - PostgreSQL target-role RLS tests pass.
 - Lakehouse replay reconciles facts, shared costs, previous periods, and coarse geography.

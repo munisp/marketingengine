@@ -7,6 +7,8 @@ import {
   connections,
   costEvents,
   creatives,
+  decisionPolicies,
+  decisionRuns,
   dashboards,
   geoMetrics,
   ledgerTransfers,
@@ -18,12 +20,14 @@ import {
   seoCostEvents,
   seoMetricsDaily,
   seoProjects,
+  serviceRequests,
   swipeItems,
   videoProjects,
   videoProductionRuns,
 } from "@db/pg-schema";
 import type { User, Workspace } from "@db/pg-schema";
 import { addUtcDays, toDateString } from "@contracts/analytics";
+import { decisionUseCases } from "@contracts/decisions";
 import { getDb, withTenantTransaction } from "./queries/connection";
 import {
   listUserWorkspaceRecords,
@@ -367,6 +371,70 @@ async function seedWorkspace(workspaceId: number, people: User[]) {
       { workspaceId, prospectId: prospectRows[0].id, requestedBy: growth.id, subject: "Synthetic sample · Reporting workflow question", body: "This is a seeded draft and has not been sent. Would a warehouse-backed reporting review be useful?\n\nTo opt out, reply unsubscribe.", status: "pending", externalCallMade: false },
       { workspaceId, prospectId: prospectRows[1].id, requestedBy: owner.id, subject: "Synthetic sample · Demo follow-up draft", body: "This seeded draft records no external send. It is editable until submitted for independent review.\n\nTo opt out, reply unsubscribe.", status: "draft", externalCallMade: false },
     ]);
+  }
+
+  const seededPolicies = await db.insert(decisionPolicies).values(decisionUseCases.map((useCase) => ({
+    workspaceId,
+    useCase,
+    mode: "shadow",
+    model: "jev-latest",
+    minConfidence: "0.7000",
+    config: { seeded: true, notice: "Synthetic shadow policy. No TypeSafe request has been made." },
+  }))).returning();
+  const engagerPolicy = seededPolicies.find((policy) => policy.useCase === "engager_triage");
+  const localServicePolicy = seededPolicies.find((policy) => policy.useCase === "local_service");
+  if (engagerPolicy && prospectRows[2]) {
+    await db.insert(decisionRuns).values({
+      workspaceId,
+      policyId: engagerPolicy.id,
+      requestedBy: growth.id,
+      useCase: "engager_triage",
+      subjectType: "prospect",
+      subjectId: String(prospectRows[2].id),
+      idempotencyKey: `sample-suppressed-decision-${workspaceId}`,
+      stateHash: "0".repeat(64),
+      status: "blocked",
+      mode: "shadow",
+      requestedModel: "jev-latest",
+      questionSetVersion: 1,
+      minConfidence: "0.7000",
+      externalCallMade: false,
+      deterministicResult: { seeded: true, route: "suppressed", suppressionChecked: true, actionExecuted: false },
+      error: "Synthetic blocked example: suppression matched before TypeSafe. No provider request was made and no tokens were consumed.",
+      completedAt: new Date(),
+    });
+  }
+  if (localServicePolicy) {
+    const [sampleServiceRun] = await db.insert(decisionRuns).values({
+      workspaceId,
+      policyId: localServicePolicy.id,
+      requestedBy: growth.id,
+      useCase: "local_service",
+      subjectType: "service_request",
+      subjectId: `sample-service-${workspaceId}`,
+      idempotencyKey: `sample-service-decision-${workspaceId}`,
+      stateHash: "1".repeat(64),
+      status: "blocked",
+      mode: "shadow",
+      requestedModel: "jev-latest",
+      questionSetVersion: 1,
+      minConfidence: "0.7000",
+      externalCallMade: false,
+      deterministicResult: { seeded: true, quote: null, actionExecuted: false },
+      error: "Synthetic blocked example: configure TypeSafe and run deliberately. No quote or provider response is claimed.",
+      completedAt: new Date(),
+    }).returning();
+    if (sampleServiceRun) await db.insert(serviceRequests).values({
+      workspaceId,
+      decisionRunId: sampleServiceRun.id,
+      requestedBy: growth.id,
+      requestText: "Synthetic sample service request; no external decision was made.",
+      zone: "central",
+      requestedHours: "1.00",
+      urgent: false,
+      status: "blocked",
+      idempotencyKey: `sample-service-request-${workspaceId}`,
+    });
   }
 
   await db.insert(dashboards).values({

@@ -4,7 +4,7 @@ import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { User } from "@db/pg-schema";
-import { apiTokens, auditLogs, campaigns, memberships, performanceDaily, seoProjects, toolRuns } from "@db/pg-schema";
+import { apiTokens, auditLogs, campaigns, memberships, performanceDaily, prospects, seoProjects, toolRuns } from "@db/pg-schema";
 import type { TrpcContext } from "./context";
 
 const originalEnvironment = { ...process.env };
@@ -501,6 +501,123 @@ describe("PostgreSQL application integration", () => {
       delete process.env.GOOGLE_ADS_DEVELOPER_TOKEN;
       delete process.env.GOOGLE_ADS_API_VERSION;
       delete process.env.GOOGLE_ADS_WRITE_ENABLED;
+    }
+  });
+
+  it("blocks TypeSafe without credentials and enforces suppression before any decision request", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const imported = await ownerCaller.growth.importProspects({ workspaceId, rows: [{
+      fullName: "Decision Suppressed Contact", profileUrl: "https://integration.test/decision-suppressed",
+      engagementType: "manual", sourceUrl: "https://integration.test/source", permissionBasis: "consent",
+    }] });
+    expect(imported.rows).toBe(1);
+    const growth = await ownerCaller.growth.list({ workspaceId });
+    const prospect = growth.prospects.find((row) => row.fullName === "Decision Suppressed Contact")!;
+    await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => {
+      await connection.getDb().update(prospects).set({ status: "unsubscribed" }).where(eq(prospects.id, prospect.id));
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const previousKey = process.env.TYPESAFE_API_KEY;
+    delete process.env.TYPESAFE_API_KEY;
+    try {
+      const missing = await ownerCaller.decision.run({ workspaceId, useCase: "kimi_routing", text: "Draft an evidence-bound summary", idempotencyKey: crypto.randomUUID() });
+      expect(missing.run.status).toBe("blocked");
+      expect(missing.run.externalCallMade).toBe(false);
+      const suppressed = await ownerCaller.decision.run({ workspaceId, useCase: "engager_triage", subjectId: prospect.id, text: "Please contact me", idempotencyKey: crypto.randomUUID() });
+      expect(suppressed.run.status).toBe("blocked");
+      expect(suppressed.run.deterministicResult).toMatchObject({ route: "suppressed", suppressionChecked: true });
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      if (previousKey === undefined) delete process.env.TYPESAFE_API_KEY; else process.env.TYPESAFE_API_KEY = previousKey;
+    }
+  });
+
+  it("runs all seven governed decisions with mocked contracts, idempotency, review and deterministic quotes", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const reviewerCaller = appRouter.createCaller(context(reviewer));
+    await ownerCaller.growth.importProspects({ workspaceId, rows: [{
+      fullName: "Decision Active Contact", profileUrl: "https://integration.test/decision-active",
+      engagementType: "comment", sourceUrl: "https://integration.test/source-active", permissionBasis: "consent",
+    }] });
+    const growth = await ownerCaller.growth.list({ workspaceId });
+    const prospect = growth.prospects.find((row) => row.fullName === "Decision Active Contact")!;
+    const seo = await ownerCaller.seo.createProject({ workspaceId, title: "Decision SEO", targetQuery: "warehouse marketing roi", targetPage: "https://integration.test/roi", audience: "Marketing operators", searchIntent: "commercial" });
+    const video = await ownerCaller.video.create({ workspaceId, title: "Decision Video", sourceContent: "00:01 Reporting takes hours. 00:08 Reconcile it in one ledger.", aspectRatio: "9:16" });
+    const creative = await ownerCaller.creative.create({ workspaceId, title: "Decision Creative", format: "static", prompt: "A bounded creative claim for classification." });
+    const approval = await ownerCaller.approval.create({ workspaceId, campaignId, title: "Decision approval triage", actionType: "budget_change", rationale: "Warehouse evidence supports a bounded validate-only budget review.", payload: { dailyBudget: 240 }, riskLevel: "medium", spendImpact: -10, validateOnly: true });
+    const beforeApproval = (await ownerCaller.approval.list({ workspaceId })).find((row) => row.approval.id === approval.id)?.approval;
+    const fetchMock = vi.fn().mockImplementation(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body));
+      const answers = Object.fromEntries(Object.entries(body.questions).map(([name, question]) => {
+        const definition = question as { type: string; criteria?: Record<string, string> | string[] };
+        if (definition.type === "choice") {
+          const options = Object.keys(definition.criteria || {});
+          const selected = name === "service" ? "plumbing" : options[0];
+          return [name, { choice: selected, confidence: 0.94, probabilities: { [selected!]: 0.94 } }];
+        }
+        if (definition.type === "score") return [name, { score: 0, confidence: 0.9, legend: definition.criteria }];
+        return [name, { noul: name === "evidence_ready" || name === "standalone" ? 1 : 0 }];
+      }));
+      return new Response(JSON.stringify({ model: "jev-1.14.0", usage: { input_tokens: 100, output_tokens: 0 }, answers }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    process.env.TYPESAFE_API_KEY = "integration-only-typesafe-key";
+    process.env.TYPESAFE_INPUT_USD_PER_MILLION = "0.042";
+    try {
+      const requests = [
+        { useCase: "engager_triage" as const, subjectId: prospect.id, text: "We would like a product demo this week." },
+        { useCase: "seo_workflow" as const, subjectId: seo.id, text: "A draft explaining measured warehouse marketing ROI with sources." },
+        { useCase: "video_moments" as const, subjectId: video.id, text: "00:01 Reporting takes hours. 00:08 Reconcile it in one ledger." },
+        { useCase: "creative_qa" as const, subjectId: creative.id, text: "See your measured return in one ledger." },
+        { useCase: "approval_triage" as const, subjectId: approval.id },
+        { useCase: "kimi_routing" as const, text: "Draft a concise evidence-bound campaign summary." },
+        { useCase: "local_service" as const, text: "A leaking sink needs a plumber.", zone: "central" as const, hours: 1, urgent: false },
+      ];
+      const completed = [];
+      for (const request of requests) {
+        const result = await ownerCaller.decision.run({ workspaceId, idempotencyKey: crypto.randomUUID(), ...request });
+        expect(result.run.status).toBe("completed");
+        expect(result.run.externalCallMade).toBe(true);
+        expect(result.run.resolvedModel).toBe("jev-1.14.0");
+        expect(result.run.inputTokens).toBe(100);
+        expect(result.run.costUsd).toBe("0.00000420");
+        expect(result.run.recommendedRoute).not.toBeNull();
+        completed.push(result.run);
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(7);
+      const service = completed.find((run) => run.useCase === "local_service")!;
+      expect(service.deterministicResult?.quote).toMatchObject({ amount: 145, billableHours: 1 });
+      expect(service.deterministicResult).toMatchObject({ priceCalculatedBy: "deterministic_rate_card", actionExecuted: false });
+      const approvalRun = completed.find((run) => run.useCase === "approval_triage")!;
+      const afterApproval = (await ownerCaller.approval.list({ workspaceId })).find((row) => row.approval.id === approval.id)?.approval;
+      expect(afterApproval?.status).toBe(beforeApproval?.status);
+      expect(afterApproval?.reviewedBy).toBe(beforeApproval?.reviewedBy);
+      const reviewed = await reviewerCaller.decision.review({ workspaceId, runId: approvalRun.id, disposition: "overridden", finalRoute: "standard_review", notes: "Reviewer determined no finance specialization is necessary." });
+      expect(reviewed.reviewDisposition).toBe("overridden");
+      expect(reviewed.reviewedBy).toBe(reviewer.id);
+      await expect(reviewerCaller.decision.review({ workspaceId, runId: approvalRun.id, disposition: "accepted", finalRoute: approvalRun.recommendedRoute!, notes: "duplicate" })).rejects.toMatchObject({ code: "CONFLICT" });
+      const kimiRequest = requests.find((request) => request.useCase === "kimi_routing")!;
+      const idempotencyKey = crypto.randomUUID();
+      const first = await ownerCaller.decision.run({ workspaceId, idempotencyKey, ...kimiRequest });
+      const repeated = await ownerCaller.decision.run({ workspaceId, idempotencyKey, ...kimiRequest });
+      expect(repeated.reused).toBe(true);
+      expect(repeated.run.id).toBe(first.run.id);
+      expect(fetchMock).toHaveBeenCalledTimes(8);
+      const concurrentKey = crypto.randomUUID();
+      const [left, right] = await Promise.all([
+        ownerCaller.decision.run({ workspaceId, idempotencyKey: concurrentKey, ...kimiRequest }),
+        ownerCaller.decision.run({ workspaceId, idempotencyKey: concurrentKey, ...kimiRequest }),
+      ]);
+      expect(left.run.id).toBe(right.run.id);
+      expect([left.reused, right.reused].filter(Boolean)).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledTimes(9);
+      await expect(appRouter.createCaller(context(outsider)).decision.list({ workspaceId })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.TYPESAFE_API_KEY;
+      delete process.env.TYPESAFE_INPUT_USD_PER_MILLION;
     }
   });
 });

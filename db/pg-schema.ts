@@ -517,8 +517,87 @@ export const outboundMessages = pgTable("outbound_messages", {
   sentAt: timestamp("sent_at", { withTimezone: true }),
 }, (table) => [index("outbound_workspace_status").on(table.workspaceId, table.status)]);
 
+export const decisionPolicies = pgTable("decision_policies", {
+  id: id(),
+  workspaceId: tenantId(),
+  useCase: varchar("use_case", { length: 40 }).notNull(),
+  mode: varchar("mode", { length: 20 }).notNull().default("shadow"),
+  model: varchar("model", { length: 160 }).notNull().default("jev-latest"),
+  minConfidence: decimal("min_confidence", { precision: 5, scale: 4 }).notNull().default("0.7000"),
+  questionSetVersion: integer("question_set_version").notNull().default(1),
+  enabled: boolean("enabled").notNull().default(true),
+  config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("decision_policy_workspace_use_case").on(table.workspaceId, table.useCase),
+  index("decision_policy_workspace_enabled").on(table.workspaceId, table.enabled),
+]);
+
+export const decisionRuns = pgTable("decision_runs", {
+  id: id(),
+  workspaceId: tenantId(),
+  policyId: bigint("policy_id", { mode: "number" }).notNull(),
+  requestedBy: userId("requested_by"),
+  useCase: varchar("use_case", { length: 40 }).notNull(),
+  subjectType: varchar("subject_type", { length: 40 }).notNull(),
+  subjectId: varchar("subject_id", { length: 160 }).notNull(),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
+  stateHash: varchar("state_hash", { length: 64 }).notNull(),
+  status: varchar("status", { length: 20 }).notNull(),
+  mode: varchar("mode", { length: 20 }).notNull(),
+  requestedModel: varchar("requested_model", { length: 160 }).notNull(),
+  resolvedModel: varchar("resolved_model", { length: 160 }),
+  questionSetVersion: integer("question_set_version").notNull(),
+  minConfidence: decimal("min_confidence", { precision: 5, scale: 4 }).notNull(),
+  answers: jsonb("answers").$type<Record<string, unknown>>(),
+  recommendedRoute: varchar("recommended_route", { length: 80 }),
+  confidence: decimal("confidence", { precision: 5, scale: 4 }),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  latencyMs: integer("latency_ms"),
+  costUsd: decimal("cost_usd", { precision: 18, scale: 8 }).notNull().default("0"),
+  externalCallMade: boolean("external_call_made").notNull().default(false),
+  deterministicResult: jsonb("deterministic_result").$type<Record<string, unknown>>(),
+  error: text("error"),
+  reviewDisposition: varchar("review_disposition", { length: 20 }).notNull().default("pending"),
+  finalRoute: varchar("final_route", { length: 80 }),
+  reviewNotes: text("review_notes"),
+  reviewedBy: optionalUserId("reviewed_by"),
+  createdAt: createdAt(),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+}, (table) => [
+  uniqueIndex("decision_run_workspace_idempotency").on(table.workspaceId, table.idempotencyKey),
+  index("decision_run_workspace_created").on(table.workspaceId, table.createdAt),
+  index("decision_run_workspace_policy").on(table.workspaceId, table.policyId),
+  index("decision_run_workspace_review").on(table.workspaceId, table.reviewDisposition),
+]);
+
+export const serviceRequests = pgTable("service_requests", {
+  id: id(),
+  workspaceId: tenantId(),
+  decisionRunId: bigint("decision_run_id", { mode: "number" }),
+  requestedBy: userId("requested_by"),
+  requestText: text("request_text").notNull(),
+  zone: varchar("zone", { length: 30 }).notNull(),
+  requestedHours: decimal("requested_hours", { precision: 5, scale: 2 }).notNull(),
+  urgent: boolean("urgent").notNull().default(false),
+  serviceType: varchar("service_type", { length: 40 }),
+  status: varchar("status", { length: 20 }).notNull(),
+  quote: jsonb("quote").$type<Record<string, unknown>>(),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("service_request_workspace_idempotency").on(table.workspaceId, table.idempotencyKey),
+  index("service_request_workspace_created").on(table.workspaceId, table.createdAt),
+]);
+
 export type SeoMetricDaily = typeof seoMetricsDaily.$inferSelect;
 export type SeoProject = typeof seoProjects.$inferSelect;
 export type VideoProject = typeof videoProjects.$inferSelect;
 export type Prospect = typeof prospects.$inferSelect;
 export type OutboundMessage = typeof outboundMessages.$inferSelect;
+export type DecisionPolicy = typeof decisionPolicies.$inferSelect;
+export type DecisionRun = typeof decisionRuns.$inferSelect;
+export type ServiceRequest = typeof serviceRequests.$inferSelect;

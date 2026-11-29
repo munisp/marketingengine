@@ -77,6 +77,10 @@ spec:
                   name: marketing-kimi
                   key: base-url
                   optional: true
+            - name: TYPESAFE_MODEL
+              value: "jev-latest"
+            - name: TYPESAFE_INPUT_USD_PER_MILLION
+              value: "0.042"
             - name: APP_ID
               value: marketing-engine
           resources:
