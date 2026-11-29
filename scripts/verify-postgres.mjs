@@ -171,14 +171,108 @@ try {
   }
   results.push("all three decision tables reject cross-tenant reads");
 
+  // Market launchpad: verify the four tenant ledgers directly as the runtime role.
+  await db.query(`INSERT INTO market_profiles
+    (id, workspace_id, country_code, domain_id, currency, business_name, location, checklist)
+    VALUES (9202, 202, 'NG', 'plumbing', 'NGN', 'Tenant Two Plumbing', 'Abuja', '{"offer":true}')`);
+  await db.query(`INSERT INTO offline_sales
+    (id, workspace_id, market_profile_id, sale_reference, sale_date, amount_minor, currency, payment_method, settlement_status)
+    VALUES (920201, 202, 9202, 'TENANT-TWO-SALE', '2026-11-01', 10000, 'NGN', 'cash', 'not_required')`);
+  await db.query(`INSERT INTO payment_settlements
+    (id, workspace_id, market_profile_id, settlement_reference, settlement_date, amount_minor, fee_minor, currency, provider, payment_reference)
+    VALUES (920202, 202, 9202, 'TENANT-TWO-SETTLEMENT', '2026-11-01', 9000, 0, 'NGN', 'POS', 'TENANT-TWO-PAYMENT')`);
+  await db.query(`INSERT INTO customer_handoffs
+    (id, workspace_id, market_profile_id, created_by, customer_name, phone_e164, enquiry_context, message, idempotency_key)
+    VALUES (920203, 202, 9202, 2, 'Tenant Two Customer', '+2348012345678', 'Tenant two enquiry', 'Prepared only', 'tenant-two-handoff')`);
+
+  await db.query("SELECT set_config('app.workspace_id', '101', false)");
+  for (const table of ["market_profiles", "offline_sales", "payment_settlements", "customer_handoffs"]) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant two rows`);
+  }
+  results.push("all four market launchpad tables reject cross-tenant reads");
+
+  await expectRejection("launchpad cross-tenant INSERT blocked", () => db.query(`INSERT INTO market_profiles
+    (workspace_id, country_code, domain_id, currency, business_name, location)
+    VALUES (202, 'PT', 'premium_transport', 'EUR', 'Cross Tenant', 'Lisbon')`));
+  const profiles = await db.query(`INSERT INTO market_profiles
+    (id, workspace_id, country_code, domain_id, currency, business_name, location, checklist)
+    VALUES
+      (9101, 101, 'NG', 'plumbing', 'NGN', 'Tenant One Plumbing', 'Lagos', '{"offer":true}'),
+      (9102, 101, 'PT', 'premium_transport', 'EUR', 'Tenant One Executive', 'Lisbon', '{}')
+    RETURNING id, checklist`);
+  assert.deepEqual(profiles.rows[0].checklist, { offer: true });
+  await expectRejection("launchpad checklist must be a JSON object", () => db.query(`INSERT INTO market_profiles
+    (workspace_id, country_code, domain_id, currency, business_name, location, checklist)
+    VALUES (101, 'NG', 'cleaning', 'NGN', 'Invalid Checklist', 'Lagos', '[]')`));
+
+  await db.query(`INSERT INTO offline_sales
+    (id, workspace_id, market_profile_id, sale_reference, sale_date, amount_minor, currency, payment_method, payment_reference, settlement_status)
+    VALUES
+      (910101, 101, 9101, 'CASH-SALE', '2026-11-01', 10000, 'NGN', 'cash', NULL, 'not_required'),
+      (910102, 101, 9101, 'TRANSFER-SALE', '2026-11-01', 20000, 'NGN', 'transfer', 'TRANSFER-REFERENCE', 'pending'),
+      (910103, 101, 9102, 'CASH-SALE', '2026-11-02', 30000, 'EUR', 'cash', NULL, 'not_required')`);
+  await expectRejection("launchpad rejects a non-positive sale amount", () => db.query(`INSERT INTO offline_sales
+    (workspace_id, market_profile_id, sale_reference, sale_date, amount_minor, currency, payment_method, settlement_status)
+    VALUES (101, 9101, 'ZERO-SALE', '2026-11-01', 0, 'NGN', 'cash', 'not_required')`));
+  await expectRejection("launchpad rejects an unknown payment method", () => db.query(`INSERT INTO offline_sales
+    (workspace_id, market_profile_id, sale_reference, sale_date, amount_minor, currency, payment_method, settlement_status)
+    VALUES (101, 9101, 'CRYPTO-SALE', '2026-11-01', 100, 'NGN', 'crypto', 'pending')`));
+  await expectRejection("cash sale cannot be pending or carry a payment reference", () => db.query(`INSERT INTO offline_sales
+    (workspace_id, market_profile_id, sale_reference, sale_date, amount_minor, currency, payment_method, payment_reference, settlement_status)
+    VALUES (101, 9101, 'INVALID-CASH', '2026-11-01', 100, 'NGN', 'cash', 'CASH-REFERENCE', 'pending')`));
+  await expectRejection("sale references are unique within one market profile", () => db.query(`INSERT INTO offline_sales
+    (workspace_id, market_profile_id, sale_reference, sale_date, amount_minor, currency, payment_method, settlement_status)
+    VALUES (101, 9101, 'CASH-SALE', '2026-11-01', 100, 'NGN', 'cash', 'not_required')`));
+  await expectRejection("payment references are unique within one market profile", () => db.query(`INSERT INTO offline_sales
+    (workspace_id, market_profile_id, sale_reference, sale_date, amount_minor, currency, payment_method, payment_reference, settlement_status)
+    VALUES (101, 9101, 'OTHER-SALE', '2026-11-01', 100, 'NGN', 'transfer', 'TRANSFER-REFERENCE', 'pending')`));
+
+  await db.query(`INSERT INTO payment_settlements
+    (id, workspace_id, market_profile_id, sale_id, settlement_reference, settlement_date, amount_minor, fee_minor, currency, provider, payment_reference, status, match_reason)
+    VALUES (910201, 101, 9101, 910102, 'MATCHED-SETTLEMENT', '2026-11-02', 19500, 500, 'NGN', 'Bank', 'TRANSFER-REFERENCE', 'mismatch', 'Verification mismatch state')`);
+  await db.query(`UPDATE payment_settlements SET status = 'matched', match_reason = '19500 net + 500 fee = 20000 gross' WHERE id = 910201`);
+  await db.query(`UPDATE offline_sales SET settlement_status = 'matched' WHERE id = 910102`);
+  await expectRejection("matched settlement requires a linked sale", () => db.query(`INSERT INTO payment_settlements
+    (workspace_id, market_profile_id, settlement_reference, settlement_date, amount_minor, fee_minor, currency, provider, payment_reference, status)
+    VALUES (101, 9101, 'INVALID-MATCH', '2026-11-02', 100, 0, 'NGN', 'Bank', 'INVALID-MATCH-REF', 'matched')`));
+  await expectRejection("unmatched settlement cannot link a sale", () => db.query(`INSERT INTO payment_settlements
+    (workspace_id, market_profile_id, sale_id, settlement_reference, settlement_date, amount_minor, fee_minor, currency, provider, payment_reference, status)
+    VALUES (101, 9101, 910102, 'INVALID-UNMATCH', '2026-11-02', 100, 0, 'NGN', 'Bank', 'INVALID-UNMATCH-REF', 'unmatched')`));
+  await expectRejection("settlement fees cannot be negative", () => db.query(`INSERT INTO payment_settlements
+    (workspace_id, market_profile_id, settlement_reference, settlement_date, amount_minor, fee_minor, currency, provider, payment_reference)
+    VALUES (101, 9101, 'NEGATIVE-FEE', '2026-11-02', 100, -1, 'NGN', 'Bank', 'NEGATIVE-FEE-REF')`));
+  results.push("launchpad financial states, minor units and tenant-scoped references");
+
+  await db.query(`INSERT INTO customer_handoffs
+    (id, workspace_id, market_profile_id, created_by, customer_name, phone_e164, enquiry_context, message, idempotency_key)
+    VALUES (910301, 101, 9101, 1, 'Prepared Customer', '+2348012345678', 'Permissioned enquiry', 'Prepared locally only', 'tenant-one-handoff')`);
+  await expectRejection("handoff rejects a non-international phone", () => db.query(`INSERT INTO customer_handoffs
+    (workspace_id, market_profile_id, created_by, customer_name, phone_e164, enquiry_context, message, idempotency_key)
+    VALUES (101, 9101, 1, 'Invalid Phone', '08012345678', 'Enquiry', 'Message', 'invalid-phone')`));
+  await expectRejection("handoff cannot claim an external call", () => db.query(`INSERT INTO customer_handoffs
+    (workspace_id, market_profile_id, created_by, customer_name, phone_e164, enquiry_context, message, external_call_made, idempotency_key)
+    VALUES (101, 9101, 1, 'External Claim', '+2348012345678', 'Enquiry', 'Message', true, 'external-claim')`));
+  await expectRejection("link-clicked handoff requires a click timestamp", () => db.query(`INSERT INTO customer_handoffs
+    (workspace_id, market_profile_id, created_by, customer_name, phone_e164, enquiry_context, message, status, idempotency_key)
+    VALUES (101, 9101, 1, 'Invalid Click', '+2348012345678', 'Enquiry', 'Message', 'link_clicked', 'invalid-click')`));
+  results.push("handoff phone, click and external-call database constraints");
+
+  await db.query("SELECT set_config('app.workspace_id', '202', false)");
+  const tenantTwoProfiles = await db.query("SELECT id FROM market_profiles");
+  assert.deepEqual(tenantTwoProfiles.rows.map((row) => row.id), [9202]);
+  const crossTenantUpdate = await db.query("UPDATE market_profiles SET business_name = 'Unauthorized' WHERE id = 9101");
+  assert.equal(crossTenantUpdate.rowCount, 0);
+  results.push("launchpad cross-tenant UPDATE affects zero rows");
+
   const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
     WHERE schemaname = 'public' ORDER BY tablename`);
-  assert.equal(tables.rows.length, 32);
+  assert.equal(tables.rows.length, 36);
   assert.ok(tables.rows.every((table) => table.rowsecurity));
   const forced = await db.query(`SELECT relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relforcerowsecurity`);
   assert.deepEqual(forced.rows, []);
-  results.push("32 tables with RLS enabled and forced");
+  results.push("36 tables with RLS enabled and forced");
 
   console.log(`PostgreSQL verification passed (${results.length} checks)`);
   for (const result of results) console.log(`  ✓ ${result}`);

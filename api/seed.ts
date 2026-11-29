@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   agentRuns,
   approvals,
@@ -12,6 +12,10 @@ import {
   dashboards,
   geoMetrics,
   ledgerTransfers,
+  marketProfiles,
+  offlineSales,
+  paymentSettlements,
+  customerHandoffs,
   performanceDaily,
   prospects,
   outboundMessages,
@@ -29,6 +33,7 @@ import type { User, Workspace } from "@db/pg-schema";
 import { addUtcDays, toDateString } from "@contracts/analytics";
 import { decisionUseCases } from "@contracts/decisions";
 import { getDb, withTenantTransaction } from "./queries/connection";
+import { reconcileMarketProfile } from "./launchpad-ingestion";
 import {
   listUserWorkspaceRecords,
   provisionDemoMembershipRecord,
@@ -57,9 +62,10 @@ export async function ensureDemoWorkspace(): Promise<Workspace> {
   if (!workspace) throw new Error("Unable to provision demo workspace");
   await provisionDemoMembershipRecord(workspace.id, growth.id, "marketer");
   await provisionDemoMembershipRecord(workspace.id, creative.id, "marketer");
-  await withTenantTransaction({ workspaceId: workspace.id, userId: owner.id }, () => (
-    seedWorkspace(workspace.id, [owner, growth, creative])
-  ));
+  await withTenantTransaction({ workspaceId: workspace.id, userId: owner.id }, async () => {
+    await seedWorkspace(workspace.id, [owner, growth, creative]);
+    await seedMarketLaunchpad(workspace.id, owner.id);
+  });
   return workspace;
 }
 
@@ -78,6 +84,54 @@ export async function ensureUserWorkspace(user: User): Promise<Workspace[]> {
     seedWorkspace(workspace.id, [user])
   ));
   return [workspace];
+}
+
+async function seedMarketLaunchpad(workspaceId: number, ownerId: number) {
+  const db = getDb();
+  const existing = await db.query.marketProfiles.findFirst({ where: eq(marketProfiles.workspaceId, workspaceId) });
+  if (existing) return;
+  const campaign = await db.query.campaigns.findFirst({
+    where: and(eq(campaigns.workspaceId, workspaceId), eq(campaigns.name, "Prospecting · Broad")),
+  });
+  const date = addUtcDays(toDateString(new Date()), -1);
+  const [nigeria] = await db.insert(marketProfiles).values({
+    workspaceId,
+    countryCode: "NG",
+    domainId: "fashion_beauty",
+    currency: "NGN",
+    businessName: "Adaeze Studio (synthetic demo)",
+    location: "Lagos",
+    checklist: { offer: true, catalogue: true, booking: true },
+    liteMode: true,
+  }).returning();
+  const [portugal] = await db.insert(marketProfiles).values({
+    workspaceId,
+    countryCode: "PT",
+    domainId: "premium_transport",
+    currency: "EUR",
+    businessName: "Lisboa Executive Drive (synthetic demo)",
+    location: "Lisbon",
+    checklist: { service: true, offer: true, proof: true },
+    liteMode: false,
+  }).returning();
+  if (!nigeria || !portugal) throw new Error("Unable to seed market launchpad profiles");
+  await db.insert(offlineSales).values([
+    { workspaceId, marketProfileId: nigeria.id, campaignId: campaign?.id ?? null, saleReference: "NG-DEMO-001", saleDate: date, amountMinor: 2_500_000, currency: "NGN", paymentMethod: "paystack", paymentReference: "NG-DEMO-PAY-001", customerReference: "synthetic-customer-1", description: "Synthetic completed styling appointment; no external sale occurred.", source: "seed", settlementStatus: "pending" },
+    { workspaceId, marketProfileId: nigeria.id, campaignId: null, saleReference: "NG-DEMO-002", saleDate: date, amountMinor: 1_800_000, currency: "NGN", paymentMethod: "cash", paymentReference: null, customerReference: "synthetic-customer-2", description: "Synthetic cash appointment; no external sale occurred.", source: "seed", settlementStatus: "not_required" },
+    { workspaceId, marketProfileId: portugal.id, campaignId: campaign?.id ?? null, saleReference: "PT-DEMO-001", saleDate: date, amountMinor: 48_000, currency: "EUR", paymentMethod: "stripe", paymentReference: "PT-DEMO-PAY-001", customerReference: "synthetic-booking-1", description: "Synthetic completed airport transfer; no passenger or external booking exists.", source: "seed", settlementStatus: "pending" },
+    { workspaceId, marketProfileId: portugal.id, campaignId: null, saleReference: "PT-DEMO-002", saleDate: date, amountMinor: 125_000, currency: "EUR", paymentMethod: "transfer", paymentReference: "PT-DEMO-PAY-002", customerReference: "synthetic-booking-2", description: "Synthetic completed roadshow pending imported bank settlement.", source: "seed", settlementStatus: "pending" },
+  ]);
+  await db.insert(paymentSettlements).values([
+    { workspaceId, marketProfileId: nigeria.id, settlementReference: "NG-DEMO-SET-001", settlementDate: date, amountMinor: 2_462_500, feeMinor: 37_500, currency: "NGN", provider: "Synthetic Paystack CSV", paymentReference: "NG-DEMO-PAY-001", source: "seed", status: "unmatched" },
+    { workspaceId, marketProfileId: nigeria.id, settlementReference: "NG-DEMO-SET-002", settlementDate: date, amountMinor: 500_000, feeMinor: 0, currency: "NGN", provider: "Synthetic POS CSV", paymentReference: "NG-DEMO-ORPHAN", source: "seed", status: "unmatched" },
+    { workspaceId, marketProfileId: portugal.id, settlementReference: "PT-DEMO-SET-001", settlementDate: date, amountMinor: 46_608, feeMinor: 1_392, currency: "EUR", provider: "Synthetic Stripe CSV", paymentReference: "PT-DEMO-PAY-001", source: "seed", status: "unmatched" },
+  ]);
+  await db.insert(customerHandoffs).values([
+    { workspaceId, marketProfileId: nigeria.id, createdBy: ownerId, customerName: "Synthetic Customer", phoneE164: "+2348012345678", enquiryContext: "A demonstration appointment enquiry; no real person is associated.", message: "Synthetic demo handoff. No WhatsApp request was sent.", idempotencyKey: `seed-${workspaceId}-ng-handoff`, status: "prepared", externalCallMade: false },
+    { workspaceId, marketProfileId: portugal.id, createdBy: ownerId, customerName: "Synthetic Booker", phoneE164: "+351912345678", enquiryContext: "A demonstration airport-transfer enquiry; no real passenger is associated.", message: "Synthetic demo handoff. No WhatsApp request was sent.", idempotencyKey: `seed-${workspaceId}-pt-handoff`, status: "prepared", externalCallMade: false },
+  ]);
+  await reconcileMarketProfile(nigeria);
+  await reconcileMarketProfile(portugal);
 }
 
 async function seedWorkspace(workspaceId: number, people: User[]) {

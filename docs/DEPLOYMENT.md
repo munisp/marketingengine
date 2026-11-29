@@ -57,9 +57,35 @@ npm run test:postgres
 
 Create separate migration, `marketing_runtime`, and allocator roles through the environment's role/secret manager before applying the grant script. `marketing_runtime` must be a login role for the application but must not be a superuser, table owner, or `BYPASSRLS` role. The grant script intentionally does not create the role or assign a password.
 
-The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 32-table Drizzle mapping is in `db/pg-schema.ts`.
+The application uses `withTenantTransaction` for workspace-bound work and narrowly scoped `withSystemTransaction` for identity/discovery functions. Both bind callers to one pooled connection and transaction through `AsyncLocalStorage`; nested onboarding uses savepoints on that same connection. Tenant context sets `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters, and every failure rolls back. The 36-table Drizzle mapping is in `db/pg-schema.ts`.
 
 Configure the application's `DATABASE_URL` with the restricted PostgreSQL runtime role. Other URL schemes are rejected before a pool is created. The application integration suite covers real tRPC/REST calls, onboarding, nested savepoints, scoped token ingestion, published embeds, and complete demo seeding through the PostgreSQL wire protocol. Repeat migration, grants, CRUD, upsert, shared-cost, tenant-isolation, and quarantine checks with the real target role hierarchy; local PGlite verification does not replace that environment test.
+
+## Market launchpad operations
+
+Apply `0009_market_launchpad.sql` after the earlier migrations and before `runtime-grants.sql`. It creates `market_profiles`, `offline_sales`, `payment_settlements`, and `customer_handoffs`, all with forced tenant RLS. The runtime role needs the table/sequence grants supplied by the current grant script. Do not bypass the application to rewrite financial references or handoff status.
+
+Country and category launch content lives in `contracts/market-catalog.ts`; validation and CSV/handoff helpers live in `contracts/launchpad.ts`. Add a `MarketBlueprint` for a new country or a `domain(...)` entry for a new category. Include its currency, locale, time zone, locations, allowed payment methods, introductory/payment/privacy guidance, complete setup/campaign/enquiry/follow-up/sale-field content, and safeguards. The existing APIs, UI, checklist, templates, and measurement adapt from the catalog; no additional route or database table is required for ordinary catalog additions.
+
+Sales CSV header:
+
+```text
+sale_reference,sale_date,amount,currency,payment_method,payment_reference,customer_reference,campaign_id,description
+```
+
+Settlement CSV header:
+
+```text
+settlement_reference,settlement_date,amount,fee,currency,provider,payment_reference
+```
+
+Both formats allow at most five MB and 5,000 rows, require ISO calendar dates that are not in the future, enforce the activated profile currency, and store positive amounts in integer minor units. Cash sales have no payment reference and need no settlement. Non-cash sales require a payment reference. A deterministic match uses the exact reference within one tenant/profile and requires `sale gross = settlement net + fee` in the same currency. Pending, mismatched, and unmatched states remain visible; import does not contact Paystack, Flutterwave, Stripe, POS, bank, MB Way, Multibanco, or another provider.
+
+Re-importing an identical reference is idempotent. Reusing it with changed details returns a conflict. Backup and restore these ledgers with the rest of PostgreSQL. Never mix NGN and EUR or write launchpad rows into existing analytics revenue facts. Launchpad ROAS is deliberately unavailable without an explicitly aligned cost/currency/attribution basis.
+
+WhatsApp handoffs prepare local `wa.me` deep links only after contact-permission confirmation. No Cloud API credential is required because the platform makes no WhatsApp request. `external_call_made` is database-constrained to false, and clicks are not delivery or customer evidence. If a future provider integration is added, it must use a separate governed adapter and explicit delivery evidence rather than changing the meaning of existing handoff rows.
+
+Lite mode is a persisted per-profile preference, not a different ledger. It limits returned ledger/handoff/campaign rows and visual content while preserving full selected-period totals. Test deliberate refresh, low-bandwidth rendering, print output, and mobile navigation after frontend changes. Demo sales and handoffs are synthetic and seeded only into the demo workspace; real workspaces start empty.
 
 ## Provider credentials and write enablement
 
@@ -137,7 +163,9 @@ Deploy OpenSearch, Wazuh, and OpenCTI in the security namespace. Configure authe
 - Live Kimi structured output and quota degradation pass without a hardcoded model ID.
 - Live TypeSafe Choice/Score/Noul responses pass contract validation; shadow/advisory calibration, idempotency, human override, model pinning, and decision-cost reconciliation are accepted without any direct downstream execution.
 - Every implemented provider passes mocked contract tests and a real low-risk account rehearsal; providers without an implemented adapter remain `blocked`.
-- PostgreSQL target-role RLS tests pass.
+- PostgreSQL target-role RLS tests pass, including the four launchpad tables and their reference, cash, fee, settlement-link, phone, and no-external-call constraints.
+- Launchpad CSV imports and exact reconciliation are rehearsed with redacted real exports; totals are independently checked in the original currency, and no live payment synchronization is inferred.
+- WhatsApp handoffs remain user-driven unless a separately accepted provider adapter supplies real status evidence; link preparation/clicks are never accepted as delivery proof.
 - Lakehouse replay reconciles facts, shared costs, previous periods, and coarse geography.
 - Mojaloop PKI, quotes, transfer callbacks, retries, and TigerBeetle reconciliation pass in a Mojaloop test environment.
 - Backup/restore, disaster recovery, alert delivery, and cost-quarantine procedures are exercised.

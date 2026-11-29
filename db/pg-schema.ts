@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { PaymentMethod, PaymentSettlementStatus, SettlementStatus } from "@contracts/launchpad";
 
 // PostgreSQL control-plane schema for every application environment.
 const tenantId = (column = "workspace_id") => bigint(column, { mode: "number" }).notNull();
@@ -593,6 +594,93 @@ export const serviceRequests = pgTable("service_requests", {
   index("service_request_workspace_created").on(table.workspaceId, table.createdAt),
 ]);
 
+export const marketProfiles = pgTable("market_profiles", {
+  id: id(),
+  workspaceId: tenantId(),
+  countryCode: varchar("country_code", { length: 2 }).notNull(),
+  domainId: varchar("domain_id", { length: 64 }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  businessName: varchar("business_name", { length: 160 }).notNull(),
+  location: varchar("location", { length: 160 }).notNull(),
+  checklist: jsonb("checklist").$type<Record<string, boolean>>().notNull().default({}),
+  liteMode: boolean("lite_mode").notNull().default(false),
+  status: varchar("status", { length: 20 }).$type<"active" | "paused">().notNull().default("active"),
+  activatedAt: timestamp("activated_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("market_profile_workspace_country_domain").on(table.workspaceId, table.countryCode, table.domainId),
+  index("market_profile_workspace_country").on(table.workspaceId, table.countryCode),
+]);
+
+export const offlineSales = pgTable("offline_sales", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  campaignId: bigint("campaign_id", { mode: "number" }),
+  saleReference: varchar("sale_reference", { length: 120 }).notNull(),
+  saleDate: date("sale_date", { mode: "string" }).notNull(),
+  amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  paymentMethod: varchar("payment_method", { length: 20 }).$type<PaymentMethod>().notNull(),
+  paymentReference: varchar("payment_reference", { length: 160 }),
+  customerReference: varchar("customer_reference", { length: 120 }).notNull().default("not_recorded"),
+  description: text("description").notNull().default(""),
+  source: varchar("source", { length: 10 }).$type<"manual" | "csv" | "seed">().notNull().default("manual"),
+  settlementStatus: varchar("settlement_status", { length: 20 }).$type<SettlementStatus>().notNull().default("pending"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("offline_sale_profile_reference").on(table.workspaceId, table.marketProfileId, table.saleReference),
+  uniqueIndex("offline_sale_profile_payment").on(table.workspaceId, table.marketProfileId, table.paymentReference),
+  index("offline_sale_profile_date").on(table.workspaceId, table.marketProfileId, table.saleDate),
+  index("offline_sale_payment_lookup").on(table.workspaceId, table.marketProfileId, table.paymentReference),
+]);
+
+export const paymentSettlements = pgTable("payment_settlements", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  saleId: bigint("sale_id", { mode: "number" }),
+  settlementReference: varchar("settlement_reference", { length: 120 }).notNull(),
+  settlementDate: date("settlement_date", { mode: "string" }).notNull(),
+  amountMinor: bigint("amount_minor", { mode: "number" }).notNull(),
+  feeMinor: bigint("fee_minor", { mode: "number" }).notNull().default(0),
+  currency: varchar("currency", { length: 3 }).notNull(),
+  provider: varchar("provider", { length: 100 }).notNull(),
+  paymentReference: varchar("payment_reference", { length: 160 }).notNull(),
+  status: varchar("status", { length: 20 }).$type<PaymentSettlementStatus>().notNull().default("unmatched"),
+  matchReason: text("match_reason"),
+  source: varchar("source", { length: 10 }).$type<"csv" | "seed">().notNull().default("csv"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  uniqueIndex("payment_settlement_profile_reference").on(table.workspaceId, table.marketProfileId, table.settlementReference),
+  uniqueIndex("payment_settlement_profile_payment").on(table.workspaceId, table.marketProfileId, table.paymentReference),
+  uniqueIndex("payment_settlement_profile_sale").on(table.workspaceId, table.marketProfileId, table.saleId),
+  index("payment_settlement_profile_date").on(table.workspaceId, table.marketProfileId, table.settlementDate),
+  index("payment_settlement_profile_status").on(table.workspaceId, table.marketProfileId, table.status),
+]);
+
+export const customerHandoffs = pgTable("customer_handoffs", {
+  id: id(),
+  workspaceId: tenantId(),
+  marketProfileId: bigint("market_profile_id", { mode: "number" }).notNull(),
+  createdBy: userId("created_by"),
+  channel: varchar("channel", { length: 20 }).notNull().default("whatsapp"),
+  customerName: varchar("customer_name", { length: 120 }).notNull(),
+  phoneE164: varchar("phone_e164", { length: 16 }).notNull(),
+  enquiryContext: text("enquiry_context").notNull(),
+  message: text("message").notNull(),
+  status: varchar("status", { length: 20 }).$type<"prepared" | "link_clicked">().notNull().default("prepared"),
+  externalCallMade: boolean("external_call_made").notNull().default(false),
+  idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
+  linkClickedAt: timestamp("link_clicked_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (table) => [
+  uniqueIndex("customer_handoff_workspace_idempotency").on(table.workspaceId, table.idempotencyKey),
+  index("customer_handoff_profile_created").on(table.workspaceId, table.marketProfileId, table.createdAt),
+]);
+
 export type SeoMetricDaily = typeof seoMetricsDaily.$inferSelect;
 export type SeoProject = typeof seoProjects.$inferSelect;
 export type VideoProject = typeof videoProjects.$inferSelect;
@@ -601,3 +689,7 @@ export type OutboundMessage = typeof outboundMessages.$inferSelect;
 export type DecisionPolicy = typeof decisionPolicies.$inferSelect;
 export type DecisionRun = typeof decisionRuns.$inferSelect;
 export type ServiceRequest = typeof serviceRequests.$inferSelect;
+export type MarketProfile = typeof marketProfiles.$inferSelect;
+export type OfflineSale = typeof offlineSales.$inferSelect;
+export type PaymentSettlement = typeof paymentSettlements.$inferSelect;
+export type CustomerHandoff = typeof customerHandoffs.$inferSelect;

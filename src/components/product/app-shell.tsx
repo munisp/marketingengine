@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   BarChart3,
   Blocks,
+  BookOpenCheck,
   ChevronDown,
   CircleDollarSign,
   CircleGauge,
@@ -28,6 +29,7 @@ import { useWorkspace } from "./workspace-provider";
 
 const navigation = [
   { to: "/", label: "Executive ledger", icon: LayoutDashboard, end: true },
+  { to: "/launchpad", label: "Market launchpad", icon: BookOpenCheck },
   { to: "/campaigns", label: "Campaigns", icon: FolderKanban },
   { to: "/owners", label: "Owner returns", icon: UsersRound },
   { to: "/geography", label: "Geography", icon: Globe2 },

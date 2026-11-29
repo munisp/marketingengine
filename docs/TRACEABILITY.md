@@ -68,6 +68,27 @@ All decision runs are tenant-isolated and idempotent. No policy offers autonomou
 | Outbound | `/growth`: draft, pending review, second-person approval, opt-out footer, idempotent Resend send, honest status | Runtime-dependent |
 | Workflow directory | Every automation card links to a real product module rather than acting as a static success claim | Implemented |
 
+## Small-business market launchpad
+
+The Nigerian launch recommendation and its expansion to Portuguese premium transportation are implemented as a reusable catalog and product workflow rather than country-specific pages.
+
+| Requested capability | Product implementation | Status |
+| --- | --- | --- |
+| Practical Nigerian SME launch path | Ten guided categories covering trades, services, commerce, hospitality, education, agencies, and logistics; NGN sales and local payment CSVs | Implemented locally |
+| High-end Portuguese transportation | Detailed premium/executive transport playbook for airport, hourly, roadshow, event, hotel/concierge, venue, and corporate work; EUR booking and settlement ledger | Implemented locally |
+| Ten practical categories in Portugal | Premium transport, tours, guest hospitality, restaurants/cafés, beauty/wellbeing, trades, renovation, real estate/relocation, professional training, and specialist local products | Implemented locally |
+| Zero-marketing-experience workflow | Country/category selection, one-step activation, persistent setup checklist, starter offer, audience, channels, ordered campaign actions, enquiry script, follow-up, sale fields, safeguards, and print playbook | Implemented |
+| Measurable completed sales | Manual/CSV completed-sale entry, campaign labels, pending amounts, imported fees, matched net settlements, mismatch/orphan exceptions, and selected-period totals | Implemented locally |
+| Local payment/POS reconciliation | Exact tenant/profile-scoped references, integer minor units, same-currency `gross = net + fee`, idempotent imports, and changed-detail conflicts | Implemented locally |
+| WhatsApp customer handoff | Permission-confirmed, editable message preview, locally generated `wa.me` URL, and click-only usage record | Implemented locally; no delivery integration |
+| Low-bandwidth use | Persistent per-profile lite mode, limited response rows, text-first presentation, stale caching, no focus refresh, deliberate refresh, and lazy route bundle | Implemented |
+| Easy country/category additions | Shared `MarketBlueprint`/`DomainBlueprint` catalog consumed by APIs, UI, CSV templates, ledgers, and measurement | Implemented |
+| Honest commercial claims | Curated—not statistically ranked—categories; no guaranteed customers, uplift, revenue, or profit; separate attribution and settlement definitions | Enforced in product copy/tests |
+
+Nigerian categories are plumbing, electrical/power, cleaning/facilities, moving/relocation, fashion/beauty, restaurants/hospitality, education/schools, marketing/creative agencies, retail/social commerce, and logistics/delivery. Portuguese categories are premium transport, tours/experiences, guest hospitality, restaurants/cafés/catering, beauty/wellbeing, home trades, renovation/maintenance, real estate/relocation, professional services/training, and local products/specialist retail.
+
+The premium-transport workflow keeps quoted, confirmed, completed, cancelled/refunded, and settled states conceptually separate. Only completed sales enter the offline-sales ledger. Operators must verify availability, flight details, licensing, insurance, driver/vehicle standards, waiting/parking/toll boundaries, changes, and cancellation terms themselves. Passenger and trip details are minimized; the playbook does not authorize public exposure of customer evidence.
+
 ## Measurement boundaries
 
 - Search Console supplies impressions, clicks, and position. Position is aggregated as an impression-weighted average.
@@ -78,6 +99,12 @@ All decision runs are tenant-isolated and idempotent. No policy offers autonomou
 - Provider writes update the local campaign registry only after provider acceptance.
 - Jev route confidence is not a conversion probability, revenue forecast, legal clearance, or approval. Decision cost is calculated from persisted usage and the configured input-token price; actual operational savings and downstream tenant outcomes require separate measurement.
 - Local-service quotes are deterministic estimates from the application's rate card, not provider-accepted bookings or Jev-generated prices.
+- Launchpad recorded sales are gross completed-sale entries, not settled cash, profit, incremental revenue, or proof of marketing-caused demand. Campaign linkage is an attribution label only.
+- Matched settlements are imported net amounts whose exact reference and `net + fee` arithmetic match a sale. They do not prove a live provider connection. Pending, mismatched, unmatched, and fee measures remain separate.
+- NGN and EUR ledgers never convert or combine currencies. Launchpad rows do not modify existing `revenueEvents` or executive analytics, avoiding double counting.
+- Sales and settlement measures use the selected reporting period; checklist progress and handoff counts are all-time. Lite-mode row limits do not alter those totals.
+- Prepared WhatsApp links and link clicks are workflow usage only. They are not leads, sent/delivered/read messages, bookings, customers, or revenue.
+- The 20 categories are curated operational starting points, not a proven market-size ranking or demand forecast. Any uplift claim needs a baseline and equivalent-period comparison.
 
 ## Parity conclusion
 

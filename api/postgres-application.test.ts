@@ -4,7 +4,8 @@ import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { User } from "@db/pg-schema";
-import { apiTokens, auditLogs, campaigns, memberships, performanceDaily, prospects, seoProjects, toolRuns } from "@db/pg-schema";
+import { apiTokens, auditLogs, campaigns, memberships, performanceDaily, prospects, revenueEvents, seoProjects, toolRuns } from "@db/pg-schema";
+import { getDomainBlueprint, marketCatalog } from "@contracts/market-catalog";
 import type { TrpcContext } from "./context";
 
 const originalEnvironment = { ...process.env };
@@ -620,4 +621,189 @@ describe("PostgreSQL application integration", () => {
       delete process.env.TYPESAFE_INPUT_USD_PER_MILLION;
     }
   });
+});
+
+
+const launchProfileIds = new Map<string, number>();
+const launchRange = { start: "2026-01-01", end: "2026-12-31" };
+const launchSalesHeader = "sale_reference,sale_date,amount,currency,payment_method,payment_reference,customer_reference,campaign_id,description";
+const launchSettlementsHeader = "settlement_reference,settlement_date,amount,fee,currency,provider,payment_reference";
+
+describe("market launchpad application integration", () => {
+  beforeAll(async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    for (const market of marketCatalog) {
+      for (const domain of market.domains) {
+        const activated = await ownerCaller.launchpad.activate({
+          workspaceId,
+          countryCode: market.code,
+          domainId: domain.id,
+          businessName: `Integration ${domain.label}`,
+          location: market.locations[0]!,
+        });
+        launchProfileIds.set(`${market.code}:${domain.id}`, activated.id);
+      }
+    }
+  }, 120_000);
+
+  it("activates and reads every catalog category with isolated market currencies", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    expect(launchProfileIds.size).toBe(20);
+    for (const market of marketCatalog) {
+      for (const domain of market.domains) {
+        const result = await ownerCaller.launchpad.list({ workspaceId, countryCode: market.code, domainId: domain.id, ...launchRange });
+        expect(result.profile).toMatchObject({
+          id: launchProfileIds.get(`${market.code}:${domain.id}`),
+          countryCode: market.code,
+          domainId: domain.id,
+          currency: market.currency,
+        });
+        expect(result.summary.checklistTotal).toBe(domain.setup.length);
+        expect(result.summary.roas).toBeNull();
+        expect(result.external).toEqual({ livePaymentSync: false, whatsappDelivery: false, fxConversion: false });
+      }
+    }
+    const all = await ownerCaller.launchpad.list({ workspaceId, countryCode: "NG", domainId: "plumbing", ...launchRange });
+    expect(all.profiles).toHaveLength(20);
+    await expect(ownerCaller.launchpad.activate({ workspaceId, countryCode: "NG", domainId: "premium_transport", businessName: "Wrong market", location: "Lagos" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(appRouter.createCaller(context(outsider)).launchpad.list({ workspaceId, countryCode: "NG", domainId: "plumbing", ...launchRange })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  }, 60_000);
+
+  it("persists guided setup and performs deterministic, idempotent NGN sales and settlement reconciliation", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const profileId = launchProfileIds.get("NG:plumbing")!;
+    const firstStep = getDomainBlueprint("NG", "plumbing")!.setup[0]!;
+    const checklist = await ownerCaller.launchpad.setChecklistStep({ workspaceId, profileId, stepId: firstStep.id, completed: true });
+    expect(checklist.checklist[firstStep.id]).toBe(true);
+    await ownerCaller.launchpad.setLiteMode({ workspaceId, profileId, enabled: false });
+    await expect(ownerCaller.launchpad.setChecklistStep({ workspaceId, profileId, stepId: "not_in_catalog", completed: true })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    const revenueBefore = await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => (await connection.getDb().select({ id: revenueEvents.id }).from(revenueEvents)).length);
+    await ownerCaller.launchpad.recordSale({
+      workspaceId, profileId, saleReference: "INTEGRATION-NG-MATCH", saleDate: "2026-11-01", amount: "1000.00",
+      paymentMethod: "paystack", paymentReference: "INTEGRATION-NG-MATCH-REF", customerReference: "CUSTOMER-1", campaignId, description: "Completed integration repair",
+    });
+    await ownerCaller.launchpad.recordSale({
+      workspaceId, profileId, saleReference: "INTEGRATION-NG-CASH", saleDate: "2026-11-01", amount: "250.50",
+      paymentMethod: "cash", paymentReference: "", customerReference: "", campaignId: null, description: "Cash integration sale",
+    });
+    const salesCsv = `${launchSalesHeader}\nINTEGRATION-NG-PENDING,2026-11-01,400,NGN,transfer,INTEGRATION-NG-PENDING-REF,,,Pending transfer\nINTEGRATION-NG-MISMATCH,2026-11-01,500,NGN,pos,INTEGRATION-NG-MISMATCH-REF,,,Mismatch POS sale`;
+    const firstSales = await ownerCaller.launchpad.importSales({ workspaceId, profileId, csv: salesCsv });
+    expect(firstSales).toMatchObject({ rows: 2, inserted: 2, reused: 0 });
+    expect(await ownerCaller.launchpad.importSales({ workspaceId, profileId, csv: salesCsv })).toMatchObject({ rows: 2, inserted: 0, reused: 2 });
+
+    const settlementsCsv = `${launchSettlementsHeader}\nINTEGRATION-NG-SET-MATCH,2026-11-02,990,10,NGN,Paystack,INTEGRATION-NG-MATCH-REF\nINTEGRATION-NG-SET-MISMATCH,2026-11-02,490,5,NGN,POS provider,INTEGRATION-NG-MISMATCH-REF\nINTEGRATION-NG-SET-ORPHAN,2026-11-02,75,0,NGN,POS provider,INTEGRATION-NG-ORPHAN-REF`;
+    expect(await ownerCaller.launchpad.importSettlements({ workspaceId, profileId, csv: settlementsCsv })).toMatchObject({ rows: 3, inserted: 3, reused: 0 });
+    expect(await ownerCaller.launchpad.importSettlements({ workspaceId, profileId, csv: settlementsCsv })).toMatchObject({ rows: 3, inserted: 0, reused: 3 });
+    expect(await ownerCaller.launchpad.reconcile({ workspaceId, profileId })).toEqual({ matched: 1, mismatched: 1, pending: 1, unmatched: 1 });
+
+    const result = await ownerCaller.launchpad.list({ workspaceId, countryCode: "NG", domainId: "plumbing", ...launchRange });
+    expect(result.summary).toMatchObject({
+      currency: "NGN", saleCount: 4, recordedSalesMinor: 215_050, campaignSalesMinor: 100_000,
+      matchedSettlementMinor: 99_000, providerFeesMinor: 1_500, pendingSalesMinor: 40_000,
+      mismatchSalesMinor: 50_000, exceptionCount: 3, checklistCompleted: 1, roas: null,
+    });
+    expect(result.sales.find((sale) => sale.saleReference === "INTEGRATION-NG-MATCH")?.settlementStatus).toBe("matched");
+    expect(result.sales.find((sale) => sale.saleReference === "INTEGRATION-NG-CASH")?.settlementStatus).toBe("not_required");
+    expect(result.sales.find((sale) => sale.saleReference === "INTEGRATION-NG-PENDING")?.settlementStatus).toBe("pending");
+    expect(result.sales.find((sale) => sale.saleReference === "INTEGRATION-NG-MISMATCH")?.settlementStatus).toBe("mismatch");
+    expect(result.settlements.find((row) => row.paymentReference === "INTEGRATION-NG-ORPHAN-REF")).toMatchObject({ status: "unmatched", matchReason: "No sale with this payment reference exists in this market profile." });
+
+    await expect(ownerCaller.launchpad.importSales({ workspaceId, profileId, csv: `${launchSalesHeader}\nINTEGRATION-NG-PENDING,2026-11-01,401,NGN,transfer,INTEGRATION-NG-PENDING-REF,,,Changed amount` })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(ownerCaller.launchpad.importSettlements({ workspaceId, profileId, csv: `${launchSettlementsHeader}\nINTEGRATION-NG-SET-ORPHAN,2026-11-02,74,0,NGN,POS provider,INTEGRATION-NG-ORPHAN-REF` })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(ownerCaller.launchpad.recordSale({ workspaceId, profileId, saleReference: "INTEGRATION-NG-CROSS-CAMPAIGN", saleDate: "2026-11-01", amount: "10", paymentMethod: "cash", campaignId: 999999, description: "Invalid campaign" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(ownerCaller.launchpad.recordSale({ workspaceId, profileId, saleReference: "INTEGRATION-NG-FUTURE", saleDate: "2099-01-01", amount: "10", paymentMethod: "cash", campaignId: null, description: "Future sale" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(ownerCaller.launchpad.recordSale({ workspaceId, profileId, saleReference: "INTEGRATION-NG-CASH-REF", saleDate: "2026-11-01", amount: "10", paymentMethod: "cash", paymentReference: "NOT-ALLOWED", campaignId: null, description: "Invalid cash" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+
+    const revenueAfter = await connection.withTenantTransaction({ workspaceId, userId: owner.id }, async () => (await connection.getDb().select({ id: revenueEvents.id }).from(revenueEvents)).length);
+    expect(revenueAfter).toBe(revenueBefore);
+    await expect(appRouter.createCaller(context(outsider)).launchpad.reconcile({ workspaceId, profileId })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  }, 60_000);
+
+  it("keeps Portuguese EUR premium-transport bookings separate from Nigerian revenue facts", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const profileId = launchProfileIds.get("PT:premium_transport")!;
+    await ownerCaller.launchpad.recordSale({
+      workspaceId, profileId, saleReference: "INTEGRATION-PT-TRANSFER", saleDate: "2026-11-03", amount: "2500.00",
+      paymentMethod: "stripe", paymentReference: "INTEGRATION-PT-STRIPE-REF", customerReference: "BOOKING-1", campaignId, description: "Completed executive roadshow",
+    });
+    await ownerCaller.launchpad.importSettlements({ workspaceId, profileId, csv: `${launchSettlementsHeader}\nINTEGRATION-PT-SET-1,2026-11-04,2475,25,EUR,Stripe,INTEGRATION-PT-STRIPE-REF` });
+    const portugal = await ownerCaller.launchpad.list({ workspaceId, countryCode: "PT", domainId: "premium_transport", ...launchRange });
+    expect(portugal.summary).toMatchObject({ currency: "EUR", saleCount: 1, recordedSalesMinor: 250_000, matchedSettlementMinor: 247_500, providerFeesMinor: 2_500, exceptionCount: 0 });
+    expect(portugal.sales[0]?.settlementStatus).toBe("matched");
+    const nigeria = await ownerCaller.launchpad.list({ workspaceId, countryCode: "NG", domainId: "plumbing", ...launchRange });
+    expect(nigeria.summary.currency).toBe("NGN");
+    expect(nigeria.summary.recordedSalesMinor).toBe(215_050);
+    expect(nigeria.sales.some((sale) => sale.saleReference === "INTEGRATION-PT-TRANSFER")).toBe(false);
+    await expect(ownerCaller.launchpad.recordSale({ workspaceId, profileId, saleReference: "INTEGRATION-PT-UNSUPPORTED", saleDate: "2026-11-03", amount: "10", paymentMethod: "paystack", campaignId: null, description: "Unsupported market method" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  }, 30_000);
+
+  it("prepares idempotent WhatsApp links with zero external calls and records clicks without delivery claims", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const profileId = launchProfileIds.get("PT:premium_transport")!;
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const input = {
+        workspaceId, profileId, customerName: "Integration Booker", phone: "+351 912 345 678",
+        enquiryContext: "Lisbon airport to a hotel for two passengers", contactPermissionConfirmed: true as const,
+        idempotencyKey: "integration-handoff-key-0001",
+      };
+      const prepared = await ownerCaller.launchpad.prepareHandoff(input);
+      expect(prepared).toMatchObject({ reused: false, externalCallMade: false });
+      expect(prepared.handoff).toMatchObject({ phoneE164: "+351912345678", externalCallMade: false, status: "prepared" });
+      expect(prepared.handoff.handoffUrl).toContain("https://wa.me/351912345678?text=");
+      expect(prepared.handoff.message).toContain("Lisbon airport to a hotel for two passengers");
+      expect(await ownerCaller.launchpad.prepareHandoff(input)).toMatchObject({ reused: true, externalCallMade: false });
+      await expect(ownerCaller.launchpad.prepareHandoff({ ...input, enquiryContext: "Changed trip", idempotencyKey: input.idempotencyKey })).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(ownerCaller.launchpad.prepareHandoff({ ...input, phone: "0912345678", idempotencyKey: "integration-handoff-key-0002" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(await ownerCaller.launchpad.markLinkClicked({ workspaceId, profileId, handoffId: prepared.handoff.id })).toEqual({ ok: true, deliveryClaimed: false });
+      expect(await ownerCaller.launchpad.markLinkClicked({ workspaceId, profileId, handoffId: prepared.handoff.id })).toEqual({ ok: true, deliveryClaimed: false });
+      expect(fetchMock).not.toHaveBeenCalled();
+      const result = await ownerCaller.launchpad.list({ workspaceId, countryCode: "PT", domainId: "premium_transport", ...launchRange });
+      expect(result.summary).toMatchObject({ handoffsPrepared: 1, handoffLinksClicked: 1 });
+      expect(result.handoffs[0]).toMatchObject({ status: "link_clicked", externalCallMade: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 30_000);
+
+  it("limits lite response rows without changing complete sales or handoff totals", async () => {
+    const ownerCaller = appRouter.createCaller(context(owner));
+    const profileId = launchProfileIds.get("NG:logistics_delivery")!;
+    const rows = Array.from({ length: 7 }, (_, index) => `INTEGRATION-LITE-${index + 1},2026-11-01,100,NGN,cash,,,,Lite sale ${index + 1}`);
+    await ownerCaller.launchpad.importSales({ workspaceId, profileId, csv: `${launchSalesHeader}\n${rows.join("\n")}` });
+    for (let index = 0; index < 6; index += 1) {
+      await ownerCaller.launchpad.prepareHandoff({
+        workspaceId, profileId, customerName: `Lite Customer ${index + 1}`, phone: "+2348012345678",
+        enquiryContext: `Delivery enquiry ${index + 1}`, contactPermissionConfirmed: true,
+        idempotencyKey: `integration-lite-handoff-${index + 1}`,
+      });
+    }
+    await ownerCaller.launchpad.setLiteMode({ workspaceId, profileId, enabled: true });
+    const lite = await ownerCaller.launchpad.list({ workspaceId, countryCode: "NG", domainId: "logistics_delivery", ...launchRange });
+    expect(lite.liteMode).toBe(true);
+    expect(lite.sales).toHaveLength(5);
+    expect(lite.handoffs).toHaveLength(5);
+    expect(lite.summary).toMatchObject({ saleCount: 7, recordedSalesMinor: 70_000, handoffsPrepared: 6, handoffLinksClicked: 0 });
+    const full = await ownerCaller.launchpad.list({ workspaceId, countryCode: "NG", domainId: "logistics_delivery", lite: false, ...launchRange });
+    expect(full.sales).toHaveLength(7);
+    expect(full.handoffs).toHaveLength(6);
+    expect(full.summary).toEqual(lite.summary);
+    expect(full.liteMode).toBe(false);
+    const persisted = await ownerCaller.launchpad.list({ workspaceId, countryCode: "NG", domainId: "logistics_delivery", ...launchRange });
+    expect(persisted.liteMode).toBe(true);
+  }, 60_000);
+
+  it("serves synthetic demo launchpads publicly while blocking every demo mutation", async () => {
+    const publicCaller = appRouter.createCaller(context());
+    const bootstrap = await publicCaller.workspace.bootstrap();
+    const demo = await publicCaller.launchpad.list({ workspaceId: bootstrap.activeWorkspaceId, countryCode: "NG", domainId: "fashion_beauty", ...launchRange });
+    expect(demo.profile).toMatchObject({ countryCode: "NG", domainId: "fashion_beauty", currency: "NGN" });
+    expect(demo.summary.recordedSalesMinor).toBeGreaterThan(0);
+    expect(demo.sales.every((sale) => sale.source === "seed")).toBe(true);
+    expect(demo.external).toEqual({ livePaymentSync: false, whatsappDelivery: false, fxConversion: false });
+    await expect(appRouter.createCaller(context(owner)).launchpad.setLiteMode({ workspaceId: bootstrap.activeWorkspaceId, profileId: demo.profile!.id, enabled: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(appRouter.createCaller(context(owner)).launchpad.recordSale({ workspaceId: bootstrap.activeWorkspaceId, profileId: demo.profile!.id, saleReference: "DEMO-MUTATION", saleDate: "2026-11-01", amount: "10", paymentMethod: "cash", campaignId: null, description: "Must not persist" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  }, 120_000);
 });
