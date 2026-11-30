@@ -10,6 +10,8 @@ const Creative = lazy(() => import("@/pages/Creative"));
 const Seo = lazy(() => import("@/pages/Seo"));
 const Video = lazy(() => import("@/pages/Video"));
 const Growth = lazy(() => import("@/pages/Growth"));
+const Messaging = lazy(() => import("@/pages/Messaging"));
+const Social = lazy(() => import("@/pages/Social"));
 const Decisions = lazy(() => import("@/pages/Decisions"));
 const Launchpad = lazy(() => import("@/pages/Launchpad"));
 const Revenue = lazy(() => import("@/pages/Revenue"));
@@ -17,6 +19,8 @@ const Approvals = lazy(() => import("@/pages/Approvals"));
 const Data = lazy(() => import("@/pages/Data"));
 const Dashboards = lazy(() => import("@/pages/Dashboards"));
 const Automations = lazy(() => import("@/pages/Automations"));
+const Operations = lazy(() => import("@/pages/Operations"));
+const Acquisition = lazy(() => import("@/pages/Acquisition"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const Embed = lazy(() => import("@/pages/Embed"));
 const Login = lazy(() => import("@/pages/Login"));
@@ -37,11 +41,15 @@ export default function App() {
           <Route path="seo" element={<Seo />} />
           <Route path="video" element={<Video />} />
           <Route path="growth" element={<Growth />} />
+          <Route path="messaging" element={<Messaging />} />
+          <Route path="social" element={<Social />} />
           <Route path="decisions" element={<Decisions />} />
           <Route path="approvals" element={<Approvals />} />
           <Route path="data" element={<Data />} />
           <Route path="dashboards" element={<Dashboards />} />
           <Route path="automations" element={<Automations />} />
+          <Route path="operations" element={<Operations />} />
+          <Route path="acquisition" element={<Acquisition />} />
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="embed/:token" element={<Embed />} />

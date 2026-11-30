@@ -57,6 +57,45 @@ class MarketingActivities:
             return response.json()
 
     @activity.defn
+    async def run_due_automations(self) -> dict:
+        """Claim and execute general jobs once; provider side effects are not retried."""
+        base_url = os.environ["AUTOMATION_API_INTERNAL_URL"].rstrip("/")
+        token = os.environ["AUTOMATION_INTERNAL_TOKEN"]
+        async with httpx.AsyncClient(timeout=httpx.Timeout(300)) as client:
+            response = await client.post(
+                f"{base_url}/api/connections/automation/run-due",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            response.raise_for_status()
+            return response.json()
+
+    @activity.defn
+    async def run_due_messaging(self) -> dict:
+        """Dispatch due messaging once; ambiguous provider side effects are never retried."""
+        base_url = os.environ["AUTOMATION_API_INTERNAL_URL"].rstrip("/")
+        token = os.environ["AUTOMATION_INTERNAL_TOKEN"]
+        async with httpx.AsyncClient(timeout=httpx.Timeout(300)) as client:
+            response = await client.post(
+                f"{base_url}/api/messaging/internal/run-due",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            response.raise_for_status()
+            return response.json()
+
+    @activity.defn
+    async def run_due_social(self) -> dict:
+        """Publish due Page posts once; ambiguous provider side effects are never retried."""
+        base_url = os.environ["AUTOMATION_API_INTERNAL_URL"].rstrip("/")
+        token = os.environ["AUTOMATION_INTERNAL_TOKEN"]
+        async with httpx.AsyncClient(timeout=httpx.Timeout(300)) as client:
+            response = await client.post(
+                f"{base_url}/api/social/internal/run-due",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            response.raise_for_status()
+            return response.json()
+
+    @activity.defn
     async def fetch_kubecost_allocations(self, cost_date: str) -> dict:
         day = date.fromisoformat(cost_date)
         following = day + timedelta(days=1)
@@ -139,5 +178,44 @@ class SeoScheduledAuditsWorkflow:
             start_to_close_timeout=timedelta(minutes=6),
             # The database claim advances next_run_at before crawling. A retry may
             # resume remaining work on a later schedule, never duplicate a claim.
+            retry_policy=RetryPolicy(maximum_attempts=1),
+        )
+
+
+@workflow.defn(name="permissioned-messaging-dispatch")
+class PermissionedMessagingDispatchWorkflow:
+    @workflow.run
+    async def run(self) -> dict:
+        return await workflow.execute_activity_method(
+            MarketingActivities.run_due_messaging,
+            start_to_close_timeout=timedelta(minutes=6),
+            # A response may be lost after Resend or WhatsApp accepts a send.
+            # Never repeat that ambiguous side effect through a Temporal retry.
+            retry_policy=RetryPolicy(maximum_attempts=1),
+        )
+
+
+@workflow.defn(name="social-publishing-dispatch")
+class SocialPublishingDispatchWorkflow:
+    @workflow.run
+    async def run(self) -> dict:
+        return await workflow.execute_activity_method(
+            MarketingActivities.run_due_social,
+            start_to_close_timeout=timedelta(minutes=6),
+            # A lost response may follow a successful Page post creation.
+            # Never repeat that ambiguous write through a Temporal retry.
+            retry_policy=RetryPolicy(maximum_attempts=1),
+        )
+
+
+@workflow.defn(name="general-scheduled-automations")
+class GeneralScheduledAutomationsWorkflow:
+    @workflow.run
+    async def run(self) -> dict:
+        return await workflow.execute_activity_method(
+            MarketingActivities.run_due_automations,
+            start_to_close_timeout=timedelta(minutes=6),
+            # Runs may synchronize paid media, payments, or other external facts.
+            # Never let a Temporal retry repeat an ambiguous side effect.
             retry_policy=RetryPolicy(maximum_attempts=1),
         )

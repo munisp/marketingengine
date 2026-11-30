@@ -63,3 +63,17 @@ Current and previous periods independently receive only their matching shared-co
 ## Attribution
 
 Last-click, first-click, and linear models are supported. Attribution weights remain in the range 0–1. A zero weight is meaningful and is not replaced with one. LTV remains a campaign revenue-fact property; it is not read from a nonexistent geographic LTV field.
+
+## Scheduled report accounting
+
+Performance reports aggregate the same persisted performance, enquiry, offline-sale, and eligible-revenue evidence without creating new financial facts. Reported spend and platform-attributed revenue remain source-labelled; eligible revenue and success fees still follow accepted agreements and collection evidence. Offline sales and assessments are grouped by currency in integer minor units and are never FX-converted or summed together.
+
+Report generation and notification delivery consume object-storage, runtime, and optionally Resend quota. Store resulting operating costs through the existing cost-allocation path rather than subtracting them from tenant revenue inside the report. A report is a reproducible evidence snapshot, not an incrementality calculation, an invoice, or proof of profit. Empty and stale categories remain explicit instead of receiving zero-valued business-outcome assumptions.
+
+## Offline, provider, and lifecycle boundaries
+
+Device-local offline drafts have no server financial effect and enter launchpad totals only after explicit, receipt-backed synchronization. Conflicts and unsynced drafts are not sales, cash, cost, or revenue. Stripe-normalized launchpad sales and settlements retain their source evidence and currency; statement payment links, Resend acceptance, social posts, comments, and messaging events do not create accounting facts by themselves.
+
+Statement paid status requires immutable normalized collection evidence. Stripe Checkout creation is not a collection, and a statement fee is platform revenue only under the operator's separate accounting policy—not tenant marketing revenue or an ROI input. Keep NGN/EUR minor-unit evidence separated and never infer FX conversion.
+
+Credential storage, exports, object cleanup, messaging, social publishing, and lifecycle operations consume runtime/provider/storage capacity but do not create attributable tenant revenue. Record actual metered operating costs through the existing cost-event/allocation path when available; do not invent a cost allocation or subtract an estimated fee from tenant revenue to make ROI appear complete.

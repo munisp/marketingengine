@@ -15,18 +15,24 @@ import {
   Globe2,
   Handshake,
   LayoutDashboard,
+  Languages,
   LogOut,
   Menu,
+  MessagesSquare,
+  Network,
   Palette,
   Settings2,
   Search,
   Send,
+  Share2,
   Sparkles,
   UsersRound,
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkspace } from "./workspace-provider";
+import { localeOptions, useLocale, type Locale } from "@/providers/locale";
+import { LocalizedView } from "./localized-view";
 
 const navigation = [
   { to: "/", label: "Executive ledger", icon: LayoutDashboard, end: true },
@@ -39,18 +45,24 @@ const navigation = [
   { to: "/seo", label: "SEO & AI content", icon: Search },
   { to: "/video", label: "Video production", icon: Clapperboard },
   { to: "/growth", label: "Engagers & outbound", icon: Send },
+  { to: "/messaging", label: "Permissioned messaging", icon: MessagesSquare },
+  { to: "/social", label: "Social publishing", icon: Share2 },
   { to: "/decisions", label: "Jev decision gateway", icon: CircleGauge },
   { to: "/approvals", label: "Approvals", icon: FileCheck2 },
   { to: "/data", label: "Data & sources", icon: Database },
   { to: "/dashboards", label: "Dashboards", icon: BarChart3 },
   { to: "/automations", label: "Kimi & automations", icon: Sparkles },
+  { to: "/operations", label: "Operations & connectors", icon: Network },
+  { to: "/acquisition", label: "Acquisition & CRM", icon: UsersRound },
   { to: "/settings", label: "Workspace settings", icon: Settings2 },
 ];
 
 export function AppShell() {
   const { workspaces, workspaceId, selectWorkspace, workspace, readOnlyDemo, isAuthenticated, user, logout } = useWorkspace();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { locale, setLocale, t } = useLocale();
   return (
+    <LocalizedView>
     <div className="app-frame">
       <aside className={cn("sidebar", mobileOpen && "sidebar-open")}>
         <div className="brand-row">
@@ -68,13 +80,22 @@ export function AppShell() {
             </select>
             <ChevronDown className="size-4" aria-hidden="true" />
           </div>
-          <div className="workspace-meta"><span className="live-dot" />{readOnlyDemo ? "Read-only public demo" : `${workspace?.role ?? "viewer"} access`}</div>
+          <div className="workspace-meta"><span className="live-dot" />{readOnlyDemo ? t("Read-only public demo") : `${t(workspace?.role ?? "viewer")} ${t("access")}`}</div>
+        </div>
+        <div className="locale-control">
+          <label htmlFor="interface-locale"><Languages className="size-4" aria-hidden="true" />{t("Interface language")}</label>
+          <div className="select-with-icon">
+            <select id="interface-locale" value={locale} onChange={event => setLocale(event.target.value as Locale)}>
+              {localeOptions.map(option => <option key={option.value} value={option.value}>{t(option.label)}</option>)}
+            </select>
+            <ChevronDown className="size-4" aria-hidden="true" />
+          </div>
         </div>
         <nav className="primary-nav" aria-label="Product navigation">
           {navigation.map(({ to, label, icon: Icon, end }) => (
             <NavLink key={to} to={to} end={end} onClick={() => setMobileOpen(false)} className={({ isActive }) => cn("nav-link", isActive && "nav-active")}>
               <Icon className="size-[17px]" strokeWidth={1.7} aria-hidden="true" />
-              <span>{label}</span>
+              <span>{t(label)}</span>
             </NavLink>
           ))}
         </nav>
@@ -104,5 +125,6 @@ export function AppShell() {
         </footer>
       </div>
     </div>
+    </LocalizedView>
   );
 }

@@ -278,10 +278,11 @@ async function seedWorkspace(workspaceId: number, people: User[]) {
     { workspaceId, campaignId: campaignIds[3], externalEventId: `sample-ledger-${workspaceId}-3`, debitAccount: "sample:mojaloop:pending", creditAccount: "sample:revenue", amountMinor: 42000, currency: "USD", status: "pending", rail: "mojaloop" },
   ]);
 
+  const hasIndependentCreativeReviewer = owner.id !== creative.id;
   await db.insert(creatives).values([
-    { workspaceId, campaignId: campaignIds[3], ownerId: creative.id, title: "The 12-minute reporting rescue", format: "static", status: "approved", prompt: "Founder pain: fragmented reporting; restrained editorial layout.", concept: { hook: "Your Monday report should not take Monday.", angle: "time recovery", evidence: "Warehouse metric inputs supplied by the workspace" }, rightsStatus: "cleared", clarityScore: 92, evidenceScore: 81, distinctivenessScore: 86, brandScore: 90, landingMatchScore: 88, reviewNotes: "Strong single-minded promise. Keep the evidence qualifier." },
+    { workspaceId, campaignId: campaignIds[3], ownerId: creative.id, title: "The 12-minute reporting rescue", format: "static", status: hasIndependentCreativeReviewer ? "approved" : "in_review", prompt: "Founder pain: fragmented reporting; restrained editorial layout.", concept: { hook: "Your Monday report should not take Monday.", angle: "time recovery", evidence: "Warehouse metric inputs supplied by the workspace" }, rightsStatus: "cleared", clarityScore: 92, evidenceScore: 81, distinctivenessScore: 86, brandScore: 90, landingMatchScore: 88, reviewNotes: hasIndependentCreativeReviewer ? "Synthetic demonstration review by the demo owner; no external publication occurred." : "Sample creative awaits review by a second workspace member; no approval or publication is claimed.", reviewedBy: hasIndependentCreativeReviewer ? owner.id : null, reviewedAt: hasIndependentCreativeReviewer ? new Date() : null },
     { workspaceId, campaignId: campaignIds[3], ownerId: creative.id, title: "Five tabs become one answer", format: "ugc", status: "in_review", prompt: "UGC talking-head workflow; transcription verification pending.", concept: { scenes: ["Fragmented tabs", "Warehouse join", "Owner-level return"], productionStatus: "script_ready" }, rightsStatus: "unknown", clarityScore: 86, evidenceScore: 76, distinctivenessScore: 82, brandScore: 88, landingMatchScore: 84, reviewNotes: "Do not publish until narration and rights checks pass." },
-    { workspaceId, campaignId: campaignIds[0], ownerId: creative.id, title: "Clicks were not the goal", format: "static", status: "published", prompt: "Contrast click volume with warehouse contribution.", concept: { hook: "The winning ad was not the one with the cheapest click.", angle: "measurement literacy" }, rightsStatus: "cleared", clarityScore: 94, evidenceScore: 89, distinctivenessScore: 91, brandScore: 87, landingMatchScore: 91, reviewNotes: "Approved sample concept; source data is synthetic." },
+    { workspaceId, campaignId: campaignIds[0], ownerId: creative.id, title: "Clicks were not the goal", format: "static", status: hasIndependentCreativeReviewer ? "published" : "in_review", prompt: "Contrast click volume with warehouse contribution.", concept: { hook: "The winning ad was not the one with the cheapest click.", angle: "measurement literacy" }, rightsStatus: "cleared", clarityScore: 94, evidenceScore: 89, distinctivenessScore: 91, brandScore: 87, landingMatchScore: 91, reviewNotes: hasIndependentCreativeReviewer ? "Synthetic demonstration review by the demo owner; source data is synthetic and no external publication occurred." : "Sample creative awaits independent review. No publication or external delivery occurred.", reviewedBy: hasIndependentCreativeReviewer ? owner.id : null, reviewedAt: hasIndependentCreativeReviewer ? new Date() : null },
     { workspaceId, campaignId: campaignIds[1], ownerId: growth.id, title: "High-intent search, answered", format: "landing_page", status: "draft", prompt: "Search intent to landing-page message match.", concept: { queryCluster: "marketing roi by campaign", promise: "See spend and warehouse revenue by owner" }, rightsStatus: "cleared", clarityScore: 88, evidenceScore: 84, distinctivenessScore: 75, brandScore: 86, landingMatchScore: 93 },
   ]);
 
@@ -332,21 +333,22 @@ async function seedWorkspace(workspaceId: number, people: User[]) {
     });
   }
   await db.insert(seoMetricsDaily).values(seoMetricRows);
+  const hasIndependentSeoReviewer = owner.id !== growth.id;
   const [seoProject] = await db.insert(seoProjects).values([
     {
       workspaceId,
       ownerId: growth.id,
       createdBy: growth.id,
-      reviewedBy: owner.id,
+      reviewedBy: hasIndependentSeoReviewer ? owner.id : null,
       title: "Synthetic sample · Measure SEO content ROI without guessing",
       targetQuery: "seo content roi measurement",
       targetPage: "https://example.com/seo-roi",
       audience: "Marketing operators who need to connect search content to warehouse revenue and production cost.",
       searchIntent: "informational",
-      status: "published",
+      status: hasIndependentSeoReviewer ? "published" : "in_review",
       brief: { seeded: true, notice: "Synthetic demonstration brief; no Kimi or Firecrawl call was made.", sections: ["Search Console facts", "Warehouse outcomes", "Content cost and return"] },
       draft: "Synthetic demonstration draft. Use Search Console for impressions, clicks and impression-weighted position; use warehouse outcomes for conversions and revenue. Content ROI is (revenue − cost) / cost, with a null result when cost is zero.",
-      publishedAt: new Date(),
+      publishedAt: hasIndependentSeoReviewer ? new Date() : null,
     },
     {
       workspaceId,
@@ -379,11 +381,11 @@ async function seedWorkspace(workspaceId: number, people: User[]) {
       workspaceId,
       ownerId: creative.id,
       createdBy: creative.id,
-      reviewedBy: owner.id,
+      reviewedBy: hasIndependentCreativeReviewer ? owner.id : null,
       title: "Synthetic sample · From reporting rescue post to video",
       sourceContent: "Your Monday report should not take Monday. Bring spend, warehouse revenue, owner contribution and content cost into one review.",
       aspectRatio: "9:16",
-      status: "approved",
+      status: hasIndependentCreativeReviewer ? "approved" : "in_review",
       rightsStatus: "cleared",
       storyboard: { seeded: true, notice: "Synthetic storyboard; no media provider was called.", scenes: [{ narration: "Your Monday report should not take Monday.", visual: "Original animated calendar and reporting ledger", onScreenText: "One review. Real return." }], rightsNotes: "Original sample copy and abstract visuals only." },
     },

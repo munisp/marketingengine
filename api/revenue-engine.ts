@@ -1,9 +1,11 @@
 import { and, desc, eq, ne } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import {
+  campaigns,
   commercialAgreements,
   offlineSales,
   paymentSettlements,
+  revenueEvents,
   revenueAdjustments,
   revenueAssessments,
   revenueEnquiries,
@@ -12,6 +14,7 @@ import {
   type CommercialAgreement,
   type MarketProfile,
   type RevenueAssessment,
+  workspaces,
 } from "@db/pg-schema";
 import {
   addCalendarDays,
@@ -235,7 +238,42 @@ export async function recalculateSaleAssessment(input: {
     ? (await db.update(revenueAssessments).set(values).where(and(eq(revenueAssessments.workspaceId, profile.workspaceId), eq(revenueAssessments.id, existing.id))).returning())[0]
     : (await db.insert(revenueAssessments).values(values).returning())[0];
   if (!saved) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The revenue assessment could not be saved" });
+  await bridgeAssessmentToExecutive(saved, sale, enquiry ?? null, profile);
   return saved;
+}
+
+async function bridgeAssessmentToExecutive(
+  assessment: RevenueAssessment,
+  sale: typeof offlineSales.$inferSelect,
+  enquiry: typeof revenueEnquiries.$inferSelect | null,
+  profile: MarketProfile,
+) {
+  const db = getDb();
+  const externalOrderId = `assessment:${assessment.id}`;
+  await db.delete(revenueEvents).where(and(eq(revenueEvents.workspaceId, profile.workspaceId), eq(revenueEvents.externalOrderId, externalOrderId)));
+  if (assessment.state !== "eligible" || !enquiry) return;
+  const workspace = await db.query.workspaces.findFirst({ where: eq(workspaces.id, profile.workspaceId) });
+  const campaignId = sale.campaignId ?? enquiry.campaignId;
+  if (!workspace || workspace.currency !== sale.currency || campaignId === null) return;
+  const campaign = await db.query.campaigns.findFirst({ where: and(eq(campaigns.workspaceId, profile.workspaceId), eq(campaigns.id, campaignId)) });
+  if (!campaign) return;
+  await db.insert(revenueEvents).values({
+    workspaceId: profile.workspaceId,
+    campaignId,
+    ownerId: campaign.ownerId,
+    externalOrderId,
+    customerKey: enquiry.customerReference,
+    date: sale.saleDate,
+    revenue: (assessment.eligibleMinor / 100).toFixed(2),
+    ltvRevenue: "0",
+    isNewCustomer: assessment.customerClass === "new",
+    attributionModel: workspace.attributionModel,
+    attributionWeight: "1",
+    source: "revenue_assurance",
+  }).onConflictDoUpdate({
+    target: [revenueEvents.workspaceId, revenueEvents.externalOrderId, revenueEvents.campaignId, revenueEvents.attributionModel],
+    set: { revenue: (assessment.eligibleMinor / 100).toFixed(2), ltvRevenue: "0", isNewCustomer: assessment.customerClass === "new", date: sale.saleDate, ownerId: campaign.ownerId, source: "revenue_assurance" },
+  });
 }
 
 export async function statementEligible(assessment: RevenueAssessment, agreement: CommercialAgreement): Promise<boolean> {

@@ -1,11 +1,15 @@
 import { useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { AlertCircle, ArrowUpRight, LoaderCircle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useLocale } from "@/providers/locale";
+import { LocalizedView } from "./localized-view";
+import { localizeNode } from "@/lib/localize-node";
 
 export function ActionButton({ className, variant = "primary", loading, children, disabled, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "primary" | "secondary" | "ghost" | "danger";
   loading?: boolean;
 }) {
+  const { t } = useLocale();
   return (
     <button
       className={cn("action-button", `action-${variant}`, className)}
@@ -13,29 +17,31 @@ export function ActionButton({ className, variant = "primary", loading, children
       {...props}
     >
       {loading ? <LoaderCircle className="size-4 animate-spin" aria-hidden="true" /> : null}
-      {children}
+      {localizeNode(children, t)}
     </button>
   );
 }
 
 export function Panel({ children, className, as: Element = "section" }: { children: ReactNode; className?: string; as?: "section" | "div" | "article" }) {
-  return <Element className={cn("panel", className)}>{children}</Element>;
+  return <Element className={cn("panel", className)}><LocalizedView>{children}</LocalizedView></Element>;
 }
 
 export function PageTitle({ eyebrow, title, description, actions }: { eyebrow: string; title: string; description: string; actions?: ReactNode }) {
+  const { t } = useLocale();
   return (
     <header className="page-title">
       <div>
-        <div className="eyebrow">{eyebrow}</div>
-        <h1>{title}</h1>
-        <p>{description}</p>
+        <div className="eyebrow">{t(eyebrow)}</div>
+        <h1>{t(title)}</h1>
+        <p>{t(description)}</p>
       </div>
-      {actions ? <div className="page-actions">{actions}</div> : null}
+      {actions ? <div className="page-actions"><LocalizedView>{actions}</LocalizedView></div> : null}
     </header>
   );
 }
 
 export function StatusBadge({ value }: { value: string }) {
+  const { t } = useLocale();
   const tone = ["active", "approved", "completed", "connected", "posted", "published", "cleared", "eligible", "verified", "ready", "paid"].includes(value)
     ? "good"
     : ["failed", "rejected", "error", "restricted", "ineligible", "disputed"].includes(value)
@@ -43,31 +49,34 @@ export function StatusBadge({ value }: { value: string }) {
       : ["blocked", "action_required", "pending", "pending_evidence", "partially_supported", "insufficient", "insufficient_data", "waiting_review", "in_review", "paused"].includes(value)
         ? "warn"
         : "neutral";
-  return <span className={`status status-${tone}`}><span aria-hidden="true" />{value.replaceAll("_", " ")}</span>;
+  return <span className={`status status-${tone}`}><span aria-hidden="true" />{t(value.replaceAll("_", " "))}</span>;
 }
 
 export function Notice({ tone = "info", title, children }: { tone?: "info" | "warning" | "error" | "success"; title: string; children: ReactNode }) {
+  const { t } = useLocale();
   return (
     <div className={`notice notice-${tone}`} role={tone === "error" ? "alert" : "status"}>
       <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <div><strong>{title}</strong><div>{children}</div></div>
+      <div><strong>{t(title)}</strong><div><LocalizedView>{children}</LocalizedView></div></div>
     </div>
   );
 }
 
 export function EmptyState({ title, description, action }: { title: string; description: string; action?: ReactNode }) {
+  const { t } = useLocale();
   return (
     <div className="empty-state">
       <div className="empty-mark" aria-hidden="true">∅</div>
-      <h3>{title}</h3>
-      <p>{description}</p>
+      <h3>{t(title)}</h3>
+      <p>{t(description)}</p>
       {action}
     </div>
   );
 }
 
 export function LoadingState({ label = "Reconciling workspace facts…" }: { label?: string }) {
-  return <div className="loading-state" role="status"><LoaderCircle className="size-5 animate-spin" />{label}</div>;
+  const { t } = useLocale();
+  return <div className="loading-state" role="status"><LoaderCircle className="size-5 animate-spin" />{t(label)}</div>;
 }
 
 export function ErrorState({ error }: { error: unknown }) {
@@ -84,6 +93,7 @@ export function Modal({ open, onClose, title, description, children, wide = fals
   wide?: boolean;
 }) {
   const titleId = useId();
+  const { t } = useLocale();
   useEffect(() => {
     if (!open) return;
     const listener = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
@@ -100,8 +110,8 @@ export function Modal({ open, onClose, title, description, children, wide = fals
     <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div className={cn("modal", wide && "modal-wide")} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="modal-header">
-          <div><h2 id={titleId}>{title}</h2>{description ? <p>{description}</p> : null}</div>
-          <button className="icon-button" onClick={onClose} aria-label="Close dialog" autoFocus><X className="size-5" /></button>
+          <div><h2 id={titleId}>{t(title)}</h2>{description ? <p>{t(description)}</p> : null}</div>
+          <button className="icon-button" onClick={onClose} aria-label={t("Close dialog")} autoFocus><X className="size-5" /></button>
         </div>
         <div className="modal-body">{children}</div>
       </div>
@@ -110,7 +120,8 @@ export function Modal({ open, onClose, title, description, children, wide = fals
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return <label className="field"><span>{label}</span>{children}{hint ? <small>{hint}</small> : null}</label>;
+  const { t } = useLocale();
+  return <label className="field"><span>{t(label)}</span><LocalizedView>{children}</LocalizedView>{hint ? <small>{t(hint)}</small> : null}</label>;
 }
 
 export function TextLink({ children }: { children: ReactNode }) {

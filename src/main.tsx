@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { TRPCProvider } from "@/providers/trpc";
 import { WorkspaceProvider } from "@/components/product/workspace-provider";
+import { LocaleProvider } from "@/providers/locale";
 import "./index.css";
 import App from "./App";
 
@@ -10,9 +11,11 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <TRPCProvider>
       <BrowserRouter>
-        <WorkspaceProvider>
-          <App />
-        </WorkspaceProvider>
+        <LocaleProvider>
+          <WorkspaceProvider>
+            <App />
+          </WorkspaceProvider>
+        </LocaleProvider>
       </BrowserRouter>
     </TRPCProvider>
   </StrictMode>,

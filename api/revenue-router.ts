@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { and, desc, eq } from "drizzle-orm";
+import { createHash, createHmac } from "node:crypto";
+import { and, count, countDistinct, desc, eq, inArray } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
@@ -11,6 +11,8 @@ import {
   revenueAdjustments,
   revenueAssessments,
   revenueEnquiries,
+  revenueExperimentAssignments,
+  revenueExperimentExposures,
   revenueExperiments,
   revenueReadiness,
   revenueStatementLines,
@@ -24,6 +26,8 @@ import {
   enquiryStages,
   evaluateExperiment,
   revenueChannels,
+  type ExperimentAssignmentEvidence,
+  type ExperimentDiagnostics,
   type RevenueWorkspaceView,
 } from "@contracts/revenue-assurance";
 import { getMarketBlueprint } from "@contracts/market-catalog";
@@ -96,6 +100,109 @@ async function requireStatement(workspaceId: number, profileId: number, statemen
   return statement;
 }
 
+async function requireExperiment(workspaceId: number, profileId: number, experimentId: number) {
+  const experiment = await getDb().query.revenueExperiments.findFirst({
+    where: and(
+      eq(revenueExperiments.workspaceId, workspaceId),
+      eq(revenueExperiments.marketProfileId, profileId),
+      eq(revenueExperiments.id, experimentId),
+    ),
+  });
+  if (!experiment) throw new TRPCError({ code: "NOT_FOUND", message: "Experiment not found in this market profile" });
+  return experiment;
+}
+
+function emptyAssignmentEvidence(): ExperimentAssignmentEvidence {
+  return {
+    totalAssignments: 0,
+    baselineAssignments: 0,
+    comparisonAssignments: 0,
+    baselineExposedSubjects: 0,
+    comparisonExposedSubjects: 0,
+    totalExposureEvents: 0,
+  };
+}
+
+async function getAssignmentEvidence(workspaceId: number, experimentIds: number[]) {
+  const evidence = new Map<number, ExperimentAssignmentEvidence>();
+  for (const experimentId of experimentIds) evidence.set(experimentId, emptyAssignmentEvidence());
+  if (experimentIds.length === 0) return evidence;
+  const db = getDb();
+  const [assignmentRows, exposureRows] = await Promise.all([
+    db.select({
+      experimentId: revenueExperimentAssignments.experimentId,
+      variant: revenueExperimentAssignments.variant,
+      assignments: count(),
+    }).from(revenueExperimentAssignments)
+      .where(and(eq(revenueExperimentAssignments.workspaceId, workspaceId), inArray(revenueExperimentAssignments.experimentId, experimentIds)))
+      .groupBy(revenueExperimentAssignments.experimentId, revenueExperimentAssignments.variant),
+    db.select({
+      experimentId: revenueExperimentExposures.experimentId,
+      variant: revenueExperimentAssignments.variant,
+      exposedSubjects: countDistinct(revenueExperimentAssignments.subjectHash),
+      exposureEvents: count(),
+    }).from(revenueExperimentExposures)
+      .innerJoin(revenueExperimentAssignments, and(
+        eq(revenueExperimentAssignments.workspaceId, revenueExperimentExposures.workspaceId),
+        eq(revenueExperimentAssignments.experimentId, revenueExperimentExposures.experimentId),
+        eq(revenueExperimentAssignments.id, revenueExperimentExposures.assignmentId),
+      ))
+      .where(and(eq(revenueExperimentExposures.workspaceId, workspaceId), inArray(revenueExperimentExposures.experimentId, experimentIds)))
+      .groupBy(revenueExperimentExposures.experimentId, revenueExperimentAssignments.variant),
+  ]);
+  for (const row of assignmentRows) {
+    const target = evidence.get(row.experimentId)!;
+    target.totalAssignments += row.assignments;
+    if (row.variant === "baseline") target.baselineAssignments = row.assignments;
+    else target.comparisonAssignments = row.assignments;
+  }
+  for (const row of exposureRows) {
+    const target = evidence.get(row.experimentId)!;
+    target.totalExposureEvents += row.exposureEvents;
+    if (row.variant === "baseline") target.baselineExposedSubjects = row.exposedSubjects;
+    else target.comparisonExposedSubjects = row.exposedSubjects;
+  }
+  return evidence;
+}
+
+function experimentValueHash(purpose: "subject" | "event" | "evidence", workspaceId: number, experimentId: number, value: string) {
+  const secret = process.env.PUBLIC_FORM_HASH_KEY?.trim() || process.env.APP_SECRET?.trim();
+  if (!secret) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Experiment hashing is not configured; set PUBLIC_FORM_HASH_KEY or APP_SECRET before recording assignments" });
+  return createHmac("sha256", secret).update(`marketing-experiment:${purpose}:v1\n${workspaceId}\n${experimentId}\n${value}`).digest("hex");
+}
+
+function allocationFor(experiment: { id: number; workspaceId: number; comparisonBasisPoints: number }) {
+  const allocationHash = createHash("sha256").update(JSON.stringify({
+    workspaceId: experiment.workspaceId,
+    experimentId: experiment.id,
+    comparisonBasisPoints: experiment.comparisonBasisPoints,
+  })).digest("hex");
+  return { allocationHash, comparisonBasisPoints: experiment.comparisonBasisPoints };
+}
+
+function assignedVariant(subjectHash: string, allocationHash: string, comparisonBasisPoints: number): "baseline" | "comparison" {
+  const digest = createHash("sha256").update(`${allocationHash}:${subjectHash}`).digest();
+  const bucket = Math.floor((digest.readUInt32BE(0) / 0x1_0000_0000) * 10_000);
+  return bucket < comparisonBasisPoints ? "comparison" : "baseline";
+}
+
+function assertExperimentAcceptsEvidence(status: string) {
+  if (status !== "running" && status !== "insufficient_data") {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A completed experiment is locked; create a new experiment for another comparison" });
+  }
+}
+
+async function reopenInsufficientExperiment(workspaceId: number, experimentId: number, status: string) {
+  if (status !== "insufficient_data") return;
+  await getDb().update(revenueExperiments).set({
+    status: "running",
+    conclusion: "not_evaluated",
+    resultNote: "",
+    diagnostics: null,
+    updatedAt: new Date(),
+  }).where(and(eq(revenueExperiments.workspaceId, workspaceId), eq(revenueExperiments.id, experimentId)));
+}
+
 export const revenueRouter = createRouter({
   list: publicQuery.input(selectorInput).query(async ({ ctx, input }): Promise<RevenueWorkspaceView> => {
     await assertWorkspaceRead(ctx, input.workspaceId);
@@ -162,6 +269,7 @@ export const revenueRouter = createRouter({
       })),
     }));
     const readinessAgreement = agreementRows.find((row) => row.status === "accepted") ?? agreementRows.find((row) => row.status === "draft") ?? null;
+    const experimentEvidence = await getAssignmentEvidence(input.workspaceId, experimentRows.map((row) => row.id));
     return {
       profile,
       profiles,
@@ -172,9 +280,11 @@ export const revenueRouter = createRouter({
       enquiries: enquiryRows,
       assessments,
       statements,
-      feedback: feedbackRows.map((row) => ({ ...row, externalCallMade: false as const, providerAccepted: false as const })),
+      feedback: feedbackRows,
       experiments: experimentRows.map((experiment) => ({
         ...experiment,
+        diagnostics: experiment.diagnostics as ExperimentDiagnostics | null,
+        assignmentEvidence: experimentEvidence.get(experiment.id) ?? emptyAssignmentEvidence(),
         baselineConversionRate: experiment.baselineEnquiries > 0 ? experiment.baselineSales / experiment.baselineEnquiries : null,
         comparisonConversionRate: experiment.comparisonEnquiries > 0 ? experiment.comparisonSales / experiment.comparisonEnquiries : null,
       })),
@@ -190,7 +300,12 @@ export const revenueRouter = createRouter({
         newCustomerEnquiries: enquiryRows.filter((row) => row.customerClass === "new").length,
         wonEnquiries: enquiryRows.filter((row) => row.stage === "won").length,
       },
-      external,
+      external: {
+        ...external,
+        conversionFeedbackSent: feedbackRows.some((row) => row.status === "accepted"),
+        providerAcceptanceClaimed: feedbackRows.some((row) => row.providerAccepted),
+        livePaymentSync: saleRows.some((row) => row.source === "stripe"),
+      },
     };
   }),
 
@@ -498,6 +613,7 @@ export const revenueRouter = createRouter({
       feeMinor,
       notes: input.notes,
       createdBy: ctx.user!.id,
+      dueAt: new Date(`${input.periodEnd}T23:59:59.999Z`),
     }).returning())[0];
     if (!statement) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Statement could not be issued" });
     for (const { assessment, agreement, sale, delta } of candidates) {
@@ -523,7 +639,7 @@ export const revenueRouter = createRouter({
 
   setStatementStatus: authedQuery.input(profileInput.extend({
     statementId: z.number().int().positive(),
-    status: z.enum(["issued", "disputed", "paid", "void"]),
+    status: z.enum(["issued", "disputed", "void"]),
     reason: z.string().trim().max(2000).default(""),
   })).mutation(async ({ ctx, input }) => {
     await assertWorkspaceWrite(ctx, input.workspaceId);
@@ -553,8 +669,8 @@ export const revenueRouter = createRouter({
     const keyed = await db.query.conversionFeedback.findFirst({ where: and(eq(conversionFeedback.workspaceId, input.workspaceId), eq(conversionFeedback.idempotencyKey, input.idempotencyKey)) });
     if (keyed && (keyed.assessmentId !== assessment.id || keyed.provider !== input.provider || keyed.conversionName !== input.conversionName || keyed.payloadHash !== payloadHash)) throw new TRPCError({ code: "CONFLICT", message: "This feedback idempotency key belongs to a different payload" });
     const duplicate = await db.query.conversionFeedback.findFirst({ where: and(eq(conversionFeedback.workspaceId, input.workspaceId), eq(conversionFeedback.provider, input.provider), eq(conversionFeedback.assessmentId, assessment.id), eq(conversionFeedback.conversionName, input.conversionName)) });
-    if (keyed || duplicate) return { feedback: keyed ?? duplicate!, reused: true, externalCallMade: false as const, providerAccepted: false as const };
-    const blockedReason = "Provider conversion delivery is not configured in this release. A privacy-reviewed payload was prepared locally; no external request was made and no provider acceptance is claimed.";
+    if (keyed || duplicate) { const existing = keyed ?? duplicate!; return { feedback: existing, reused: true, externalCallMade: existing.externalCallMade, providerAccepted: existing.providerAccepted }; }
+    const blockedReason = "Privacy-reviewed feedback is prepared locally. Deliberate Google Ads or Meta delivery requires a tenant-owned connection and source-linked evidence; no external request or provider acceptance has occurred at preparation.";
     const feedback = (await db.insert(conversionFeedback).values({
       workspaceId: input.workspaceId,
       marketProfileId: profile.id,
@@ -582,6 +698,7 @@ export const revenueRouter = createRouter({
     endDate: calendarDate,
     stoppingRule: z.string().trim().min(10).max(2000),
     minimumEnquiriesPerGroup: z.number().int().min(1).max(1_000_000),
+    comparisonBasisPoints: z.number().int().min(1000).max(9000).default(5000),
   })).mutation(async ({ ctx, input }) => {
     await assertWorkspaceWrite(ctx, input.workspaceId);
     const profile = await requireMarketProfile(input.workspaceId, input.profileId);
@@ -599,44 +716,182 @@ export const revenueRouter = createRouter({
       endDate: input.endDate,
       stoppingRule: input.stoppingRule,
       minimumEnquiriesPerGroup: input.minimumEnquiriesPerGroup,
+      comparisonBasisPoints: input.comparisonBasisPoints,
       status: "running",
       conclusion: "not_evaluated",
       createdBy: ctx.user!.id,
     }).returning())[0];
-    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "revenue.experiment_created", entityType: "revenue_experiment", entityId: experiment.id, metadata: { name: experiment.name, minimumEnquiriesPerGroup: experiment.minimumEnquiriesPerGroup, causalImpactProven: false } });
+    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "revenue.experiment_created", entityType: "revenue_experiment", entityId: experiment.id, metadata: { name: experiment.name, minimumEnquiriesPerGroup: experiment.minimumEnquiriesPerGroup, comparisonBasisPoints: experiment.comparisonBasisPoints, causalImpactProven: false } });
     return { experiment };
+  }),
+
+  assignSubject: authedQuery.input(profileInput.extend({
+    experimentId: z.number().int().positive(),
+    subjectReference: z.string().trim().min(1).max(200),
+  })).mutation(async ({ ctx, input }) => {
+    await assertWorkspaceWrite(ctx, input.workspaceId);
+    const profile = await requireMarketProfile(input.workspaceId, input.profileId);
+    const experiment = await requireExperiment(input.workspaceId, profile.id, input.experimentId);
+    assertExperimentAcceptsEvidence(experiment.status);
+    const subjectHash = experimentValueHash("subject", input.workspaceId, experiment.id, input.subjectReference);
+    const allocation = allocationFor(experiment);
+    const expectedVariant = assignedVariant(subjectHash, allocation.allocationHash, allocation.comparisonBasisPoints);
+    const db = getDb();
+    let assignment = await db.query.revenueExperimentAssignments.findFirst({
+      where: and(
+        eq(revenueExperimentAssignments.workspaceId, input.workspaceId),
+        eq(revenueExperimentAssignments.experimentId, experiment.id),
+        eq(revenueExperimentAssignments.subjectHash, subjectHash),
+      ),
+    });
+    let reused = Boolean(assignment);
+    if (!assignment) {
+      const inserted = await db.insert(revenueExperimentAssignments).values({
+        workspaceId: input.workspaceId,
+        experimentId: experiment.id,
+        subjectHash,
+        variant: expectedVariant,
+        allocationHash: allocation.allocationHash,
+        comparisonBasisPoints: allocation.comparisonBasisPoints,
+        assignedBy: ctx.user!.id,
+      }).onConflictDoNothing({
+        target: [revenueExperimentAssignments.workspaceId, revenueExperimentAssignments.experimentId, revenueExperimentAssignments.subjectHash],
+      }).returning();
+      assignment = inserted[0] ?? await db.query.revenueExperimentAssignments.findFirst({
+        where: and(
+          eq(revenueExperimentAssignments.workspaceId, input.workspaceId),
+          eq(revenueExperimentAssignments.experimentId, experiment.id),
+          eq(revenueExperimentAssignments.subjectHash, subjectHash),
+        ),
+      });
+      reused = !inserted[0];
+    }
+    if (!assignment) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The deterministic assignment could not be read back" });
+    if (assignment.variant !== expectedVariant || assignment.allocationHash !== allocation.allocationHash || assignment.comparisonBasisPoints !== allocation.comparisonBasisPoints) {
+      throw new TRPCError({ code: "CONFLICT", message: "The stored assignment does not match the experiment's immutable allocation" });
+    }
+    if (!reused) {
+      await reopenInsufficientExperiment(input.workspaceId, experiment.id, experiment.status);
+      await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "revenue.experiment_subject_assigned", entityType: "revenue_experiment_assignment", entityId: assignment.id, metadata: { experimentId: experiment.id, subjectHash, variant: assignment.variant, comparisonBasisPoints: assignment.comparisonBasisPoints, rawSubjectStored: false } });
+    }
+    return { assignment, reused };
+  }),
+
+  recordExposure: authedQuery.input(profileInput.extend({
+    experimentId: z.number().int().positive(),
+    subjectReference: z.string().trim().min(1).max(200),
+    eventKey: z.string().trim().min(8).max(200),
+    evidenceReference: z.string().trim().min(8).max(2000),
+    occurredAt: z.string().datetime({ offset: true }),
+  })).mutation(async ({ ctx, input }) => {
+    await assertWorkspaceWrite(ctx, input.workspaceId);
+    const profile = await requireMarketProfile(input.workspaceId, input.profileId);
+    const experiment = await requireExperiment(input.workspaceId, profile.id, input.experimentId);
+    assertExperimentAcceptsEvidence(experiment.status);
+    const occurredAt = new Date(input.occurredAt);
+    const start = Date.parse(`${experiment.startDate}T00:00:00.000Z`);
+    const endExclusive = Date.parse(`${experiment.endDate}T00:00:00.000Z`) + 86_400_000;
+    if (occurredAt.getTime() < start || occurredAt.getTime() >= endExclusive) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Exposure time must fall within the experiment's declared calendar dates" });
+    }
+    if (occurredAt.getTime() > Date.now() + 300_000) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Exposure time cannot be more than five minutes in the future" });
+    }
+    const subjectHash = experimentValueHash("subject", input.workspaceId, experiment.id, input.subjectReference);
+    const eventKeyHash = experimentValueHash("event", input.workspaceId, experiment.id, input.eventKey);
+    const db = getDb();
+    const assignment = await db.query.revenueExperimentAssignments.findFirst({
+      where: and(
+        eq(revenueExperimentAssignments.workspaceId, input.workspaceId),
+        eq(revenueExperimentAssignments.experimentId, experiment.id),
+        eq(revenueExperimentAssignments.subjectHash, subjectHash),
+      ),
+    });
+    if (!assignment) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Assign the pseudonymous subject before recording an exposure" });
+    const evidenceHash = experimentValueHash("evidence", input.workspaceId, experiment.id, JSON.stringify({
+      assignmentId: assignment.id,
+      eventKeyHash,
+      occurredAt: occurredAt.toISOString(),
+      evidenceReference: input.evidenceReference,
+    }));
+    const eventWhere = and(
+      eq(revenueExperimentExposures.workspaceId, input.workspaceId),
+      eq(revenueExperimentExposures.experimentId, experiment.id),
+      eq(revenueExperimentExposures.eventKeyHash, eventKeyHash),
+    );
+    let exposure = await db.query.revenueExperimentExposures.findFirst({ where: eventWhere });
+    let reused = Boolean(exposure);
+    if (!exposure) {
+      const inserted = await db.insert(revenueExperimentExposures).values({
+        workspaceId: input.workspaceId,
+        experimentId: experiment.id,
+        assignmentId: assignment.id,
+        eventKeyHash,
+        evidenceHash,
+        occurredAt,
+        recordedBy: ctx.user!.id,
+      }).onConflictDoNothing({
+        target: [revenueExperimentExposures.workspaceId, revenueExperimentExposures.experimentId, revenueExperimentExposures.eventKeyHash],
+      }).returning();
+      exposure = inserted[0] ?? await db.query.revenueExperimentExposures.findFirst({ where: eventWhere });
+      reused = !inserted[0];
+    }
+    if (!exposure) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The exposure evidence could not be read back" });
+    if (exposure.assignmentId !== assignment.id || exposure.evidenceHash !== evidenceHash || exposure.occurredAt.getTime() !== occurredAt.getTime()) {
+      throw new TRPCError({ code: "CONFLICT", message: "This exposure event key already exists with different subject, time or evidence details" });
+    }
+    if (!reused) {
+      await db.update(revenueExperimentAssignments).set({
+        exposureCount: assignment.exposureCount + 1,
+        firstExposedAt: !assignment.firstExposedAt || occurredAt < assignment.firstExposedAt ? occurredAt : assignment.firstExposedAt,
+        lastExposedAt: !assignment.lastExposedAt || occurredAt > assignment.lastExposedAt ? occurredAt : assignment.lastExposedAt,
+      }).where(and(eq(revenueExperimentAssignments.workspaceId, input.workspaceId), eq(revenueExperimentAssignments.id, assignment.id)));
+      await reopenInsufficientExperiment(input.workspaceId, experiment.id, experiment.status);
+      await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "revenue.experiment_exposure_recorded", entityType: "revenue_experiment_exposure", entityId: exposure.id, metadata: { experimentId: experiment.id, assignmentId: assignment.id, variant: assignment.variant, eventKeyHash, evidenceHash, occurredAt: occurredAt.toISOString(), rawIdentifiersStored: false } });
+    }
+    return { exposure: { ...exposure, variant: assignment.variant }, reused };
   }),
 
   evaluateExperiment: authedQuery.input(profileInput.extend({
     experimentId: z.number().int().positive(),
-    baselineEnquiries: z.number().int().min(0).max(1_000_000),
-    comparisonEnquiries: z.number().int().min(0).max(1_000_000),
     baselineSales: z.number().int().min(0).max(1_000_000),
     comparisonSales: z.number().int().min(0).max(1_000_000),
     controlledDesignConfirmed: z.boolean(),
-    proposedConclusion: z.enum(["inconclusive", "supports_hypothesis", "does_not_support_hypothesis"]),
-    resultNote: z.string().trim().min(10).max(2000),
+    resultNote: z.string().trim().min(10).max(1500),
   })).mutation(async ({ ctx, input }) => {
     await assertWorkspaceWrite(ctx, input.workspaceId);
     const profile = await requireMarketProfile(input.workspaceId, input.profileId);
-    const experiment = await getDb().query.revenueExperiments.findFirst({ where: and(eq(revenueExperiments.workspaceId, input.workspaceId), eq(revenueExperiments.marketProfileId, profile.id), eq(revenueExperiments.id, input.experimentId)) });
-    if (!experiment) throw new TRPCError({ code: "NOT_FOUND", message: "Experiment not found" });
-    if (input.baselineSales > input.baselineEnquiries || input.comparisonSales > input.comparisonEnquiries) throw new TRPCError({ code: "BAD_REQUEST", message: "Sales counts cannot exceed enquiry counts" });
-    const result = evaluateExperiment({ ...input, minimumEnquiriesPerGroup: experiment.minimumEnquiriesPerGroup });
+    const experiment = await requireExperiment(input.workspaceId, profile.id, input.experimentId);
+    const evidence = (await getAssignmentEvidence(input.workspaceId, [experiment.id])).get(experiment.id)!;
+    const baselineEnquiries = evidence.baselineExposedSubjects;
+    const comparisonEnquiries = evidence.comparisonExposedSubjects;
+    if (input.baselineSales > baselineEnquiries || input.comparisonSales > comparisonEnquiries) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "Sales counts cannot exceed the uniquely exposed subjects in each group" });
+    }
+    const result = evaluateExperiment({
+      baselineEnquiries,
+      comparisonEnquiries,
+      baselineSales: input.baselineSales,
+      comparisonSales: input.comparisonSales,
+      controlledDesignConfirmed: input.controlledDesignConfirmed,
+      minimumEnquiriesPerGroup: experiment.minimumEnquiriesPerGroup,
+    });
     const resultNote = result.status === "insufficient_data" ? `${input.resultNote} Insufficient controlled observations: no incremental-impact conclusion is supported.` : `${input.resultNote} This result is specific to the recorded design and period and is not a guarantee of future uplift.`;
     const updated = (await getDb().update(revenueExperiments).set({
-      baselineEnquiries: input.baselineEnquiries,
-      comparisonEnquiries: input.comparisonEnquiries,
+      baselineEnquiries,
+      comparisonEnquiries,
       baselineSales: input.baselineSales,
       comparisonSales: input.comparisonSales,
       controlledDesignConfirmed: input.controlledDesignConfirmed,
       status: result.status,
       conclusion: result.conclusion,
       resultNote,
+      diagnostics: result.diagnostics,
       updatedAt: new Date(),
     }).where(and(eq(revenueExperiments.workspaceId, input.workspaceId), eq(revenueExperiments.id, experiment.id))).returning())[0];
-    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "revenue.experiment_evaluated", entityType: "revenue_experiment", entityId: experiment.id, metadata: { status: result.status, conclusion: result.conclusion, baselineEnquiries: input.baselineEnquiries, comparisonEnquiries: input.comparisonEnquiries, baselineSales: input.baselineSales, comparisonSales: input.comparisonSales, causalImpactProven: false } });
-    return { experiment: { ...updated, baselineConversionRate: result.baselineConversionRate, comparisonConversionRate: result.comparisonConversionRate } };
+    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "revenue.experiment_evaluated", entityType: "revenue_experiment", entityId: experiment.id, metadata: { status: result.status, conclusion: result.conclusion, baselineEnquiries, comparisonEnquiries, baselineSales: input.baselineSales, comparisonSales: input.comparisonSales, comparisonBasisPoints: experiment.comparisonBasisPoints, diagnostics: result.diagnostics, causalImpactProven: false } });
+    return { experiment: { ...updated, diagnostics: result.diagnostics, assignmentEvidence: evidence, baselineConversionRate: result.baselineConversionRate, comparisonConversionRate: result.comparisonConversionRate } };
   }),
+
 });
 

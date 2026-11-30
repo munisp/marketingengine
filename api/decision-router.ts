@@ -42,6 +42,7 @@ const runInput = workspaceInput.extend({
   zone: z.enum(["central", "suburban", "remote"]).default("central"),
   hours: z.number().positive().max(12).default(1),
   urgent: z.boolean().default(false),
+  evaluationOptionOrder: z.enum(["original", "reversed"]).default("original"),
 });
 
 type PreparedDecision = {
@@ -67,6 +68,23 @@ function choice(answer: JevQuestion["type"] extends never ? never : DecisionAnsw
 
 function questionsFor(useCase: DecisionUseCase, extra: Record<string, JevQuestion> = {}): Record<string, JevQuestion> {
   return { route: routeQuestion(useCase), ...extra, risk: riskQuestion, needs_review: reviewQuestion };
+}
+
+function orderChoiceOptions(questions: Record<string, JevQuestion>, order: "original" | "reversed") {
+  if (order === "original") return questions;
+  return Object.fromEntries(Object.entries(questions).map(([name, question]) => [
+    name,
+    question.type === "choice"
+      ? { ...question, criteria: Object.fromEntries(Object.entries(question.criteria).reverse()) }
+      : question,
+  ]));
+}
+
+function questionOptionOrder(questions: Record<string, JevQuestion>) {
+  return Object.fromEntries(Object.entries(questions).map(([name, question]) => [
+    name,
+    question.type === "choice" ? Object.keys(question.criteria) : [],
+  ]));
 }
 
 function bounded(value: unknown, max = 1200): string {
@@ -266,17 +284,24 @@ export const decisionRouter = createRouter({
     const existing = await db.query.decisionRuns.findFirst({ where: and(eq(decisionRuns.workspaceId, input.workspaceId), eq(decisionRuns.idempotencyKey, input.idempotencyKey)) });
     if (existing) {
       if (existing.useCase !== input.useCase) throw new TRPCError({ code: "CONFLICT", message: "This idempotency key belongs to another decision use case." });
+      const existingOrder = existing.deterministicResult?.evaluationOptionOrder || "original";
+      if (existingOrder !== input.evaluationOptionOrder) throw new TRPCError({ code: "CONFLICT", message: "This idempotency key belongs to another evaluation option order." });
       return { run: existing, reused: true };
     }
     const policy = await ensurePolicy(input.workspaceId, input.useCase);
     if (!policy) throw new Error("Unable to initialize the decision policy.");
     const prepared = await prepareDecision(input);
+    prepared.questions = orderChoiceOptions(prepared.questions, input.evaluationOptionOrder);
     const stateHash = createHash("sha256").update(JSON.stringify(prepared.state)).digest("hex");
+    const questionOrder = questionOptionOrder(prepared.questions);
+    const questionOrderHash = createHash("sha256").update(JSON.stringify(questionOrder)).digest("hex");
     const base = {
       workspaceId: input.workspaceId, policyId: policy.id, requestedBy: ctx.user.id, useCase: input.useCase,
       subjectType: prepared.subjectType, subjectId: prepared.subjectId, idempotencyKey: input.idempotencyKey, stateHash,
       mode: policy.mode as DecisionMode, requestedModel: policy.model, questionSetVersion: policy.questionSetVersion,
-      minConfidence: policy.minConfidence, deterministicResult: prepared.deterministicResult || {},
+      questionOrder, questionOrderHash,
+      minConfidence: policy.minConfidence,
+      deterministicResult: { ...prepared.deterministicResult, evaluationOptionOrder: input.evaluationOptionOrder },
     };
     const finishBlocked = async (status: "blocked" | "failed", message: string, externalCallMade: boolean, runId?: number) => {
       const values = { status, error: message, externalCallMade, completedAt: new Date() };
@@ -300,7 +325,7 @@ export const decisionRouter = createRouter({
     try {
       const result = await decideWithTypeSafe({ state: prepared.state, questions: prepared.questions, model: policy.model });
       const routed = routeFromAnswers(input.useCase, result.answers, Number(policy.minConfidence));
-      let deterministicResult: Record<string, unknown> = { ...prepared.deterministicResult, rawRoute: routed.rawRoute, belowThreshold: routed.belowThreshold, forcedReview: routed.forcedReview, actionExecuted: false };
+      let deterministicResult: Record<string, unknown> = { ...prepared.deterministicResult, evaluationOptionOrder: input.evaluationOptionOrder, rawRoute: routed.rawRoute, belowThreshold: routed.belowThreshold, forcedReview: routed.forcedReview, actionExecuted: false };
       let serviceType: string | null = null;
       if (input.useCase === "local_service") {
         const selectedService = result.answers.service;

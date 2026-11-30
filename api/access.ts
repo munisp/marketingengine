@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { memberships, workspaces } from "@db/pg-schema";
 import type { Membership, User, Workspace } from "@db/pg-schema";
@@ -22,13 +22,13 @@ export async function assertWorkspaceRead(ctx: TrpcContext, workspaceId: number)
   if (workspace.isDemo) {
     if (!ctx.user) return { workspace, membership: null, readOnlyDemo: true };
     const demoMembership = await getDb().query.memberships.findFirst({
-      where: and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, ctx.user.id)),
+      where: and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, ctx.user.id), isNull(memberships.suspendedAt)),
     });
     return { workspace, membership: demoMembership ?? null, readOnlyDemo: true };
   }
   if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in to access this workspace" });
   const membership = await getDb().query.memberships.findFirst({
-    where: and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, ctx.user.id)),
+    where: and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, ctx.user.id), isNull(memberships.suspendedAt)),
   });
   if (!membership) {
     throw new TRPCError({ code: "FORBIDDEN", message: "You are not a member of this workspace" });
@@ -43,6 +43,9 @@ export async function assertWorkspaceWrite(ctx: TrpcContext, workspaceId: number
   }
   if (!access.membership || ["viewer", "analyst"].includes(access.membership.role)) {
     throw new TRPCError({ code: "FORBIDDEN", message: "Your workspace role is read-only" });
+  }
+  if (access.workspace.lifecycleStatus !== "active") {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Workspace writes and provider-side effects are blocked by its lifecycle state" });
   }
   return access;
 }

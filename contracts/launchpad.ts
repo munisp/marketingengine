@@ -81,7 +81,7 @@ export type LaunchpadSaleView = {
   paymentReference: string | null;
   customerReference: string;
   campaignId: number | null;
-  source: "manual" | "csv" | "seed";
+  source: "manual" | "csv" | "seed" | "stripe";
   settlementStatus: SettlementStatus;
   description: string;
 };
@@ -97,7 +97,7 @@ export type LaunchpadSettlementView = {
   paymentReference: string;
   status: PaymentSettlementStatus;
   matchReason: string | null;
-  source: "csv" | "seed";
+  source: "csv" | "seed" | "stripe";
 };
 
 export type LaunchpadHandoffView = {

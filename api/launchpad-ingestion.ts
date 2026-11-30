@@ -36,7 +36,7 @@ function ensureNotFuture(date: string) {
   if (date > toDateString(new Date())) throw new TRPCError({ code: "BAD_REQUEST", message: "Future-dated sales and settlements are not accepted" });
 }
 
-function sameSale(existing: typeof offlineSales.$inferSelect, input: LaunchpadSaleInput, profile: MarketProfile, source: "manual" | "csv") {
+function sameSale(existing: typeof offlineSales.$inferSelect, input: LaunchpadSaleInput, profile: MarketProfile, source: "manual" | "csv" | "stripe") {
   return existing.saleDate === input.saleDate
     && existing.amountMinor === input.amountMinor
     && existing.currency === profile.currency
@@ -51,7 +51,7 @@ function sameSale(existing: typeof offlineSales.$inferSelect, input: LaunchpadSa
 export async function insertLaunchpadSale(
   profile: MarketProfile,
   input: LaunchpadSaleInput,
-  source: "manual" | "csv",
+  source: "manual" | "csv" | "stripe",
 ): Promise<{ id: number; reused: boolean }> {
   ensureNotFuture(input.saleDate);
   if (input.currency !== profile.currency) throw new TRPCError({ code: "BAD_REQUEST", message: `Sales for this playbook must be ${profile.currency}; no FX conversion is performed` });
@@ -91,7 +91,7 @@ export async function insertLaunchpadSale(
   return { id: existing.id, reused: true };
 }
 
-function sameSettlement(existing: typeof paymentSettlements.$inferSelect, input: LaunchpadSettlementInput, profile: MarketProfile, source: "csv" | "seed") {
+function sameSettlement(existing: typeof paymentSettlements.$inferSelect, input: LaunchpadSettlementInput, profile: MarketProfile, source: "csv" | "seed" | "stripe") {
   return existing.settlementDate === input.settlementDate
     && existing.amountMinor === input.amountMinor
     && existing.feeMinor === input.feeMinor
@@ -104,7 +104,7 @@ function sameSettlement(existing: typeof paymentSettlements.$inferSelect, input:
 export async function insertLaunchpadSettlement(
   profile: MarketProfile,
   input: LaunchpadSettlementInput,
-  source: "csv" | "seed" = "csv",
+  source: "csv" | "seed" | "stripe" = "csv",
 ): Promise<{ id: number; reused: boolean }> {
   ensureNotFuture(input.settlementDate);
   if (input.currency !== profile.currency) throw new TRPCError({ code: "BAD_REQUEST", message: `Settlements for this playbook must be ${profile.currency}; no FX conversion is performed` });

@@ -79,6 +79,13 @@ try {
     (workspace_id, campaign_id, owner_id, title, format, clarity_score)
     VALUES (101, 1001, 1, 'Invalid score check', 'static', 101)`));
   results.push("creative review scores enforce the 0-100 scale");
+  await expectRejection("creative approval rejects self review", () => db.query(`INSERT INTO creatives
+    (workspace_id, campaign_id, owner_id, title, format, status, rights_status, prompt, reviewed_by, reviewed_at)
+    VALUES (101, 1001, 1, 'Invalid self approval', 'landing_page', 'approved', 'cleared', 'Approved landing copy', 1, now())`));
+  await db.query(`INSERT INTO creatives
+    (id, workspace_id, campaign_id, owner_id, title, format, status, rights_status, prompt, reviewed_by, reviewed_at)
+    VALUES (8080, 101, 1001, 1, 'Independently reviewed copy', 'landing_page', 'approved', 'cleared', 'Approved landing copy', 3, now())`);
+  results.push("creative approval requires independent review and cleared rights");
 
   await expectRejection("quarantine requires allocator privilege", () => db.query(`INSERT INTO unallocated_cost_events
     (external_event_id, allocation_key, date, provider, amount, payload)
@@ -236,6 +243,16 @@ try {
     (workspace_id, market_profile_id, sale_reference, sale_date, amount_minor, currency, payment_method, payment_reference, settlement_status)
     VALUES (101, 9101, 'OTHER-SALE', '2026-11-01', 100, 'NGN', 'transfer', 'TRANSFER-REFERENCE', 'pending')`));
 
+  await db.query(`INSERT INTO offline_sync_receipts
+    (id, workspace_id, market_profile_id, client_draft_id, payload_hash, sale_id, outcome, detail, created_by)
+    VALUES (910150, 101, 9101, '7a6b270a-173c-4b0b-91f2-0ef7ea590099', repeat('a', 64), 910101, 'synced', 'SQL offline synchronization receipt', 1)`);
+  await expectRejection("offline synchronization receipts are immutable", () => db.query("UPDATE offline_sync_receipts SET outcome = 'conflict', sale_id = NULL WHERE id = 910150"));
+  await expectRejection("offline synchronization receipts reject ad hoc deletion", () => db.query("DELETE FROM offline_sync_receipts WHERE id = 910150"));
+  await expectRejection("offline receipt payload hashes are fixed evidence", () => db.query(`INSERT INTO offline_sync_receipts
+    (workspace_id, market_profile_id, client_draft_id, payload_hash, outcome, detail)
+    VALUES (101, 9101, '7a6b270a-173c-4b0b-91f2-0ef7ea590098', 'short', 'conflict', 'Invalid hash')`));
+  results.push("offline sync receipts are tenant-scoped, hash-bound and immutable");
+
   await db.query(`INSERT INTO payment_settlements
     (id, workspace_id, market_profile_id, sale_id, settlement_reference, settlement_date, amount_minor, fee_minor, currency, provider, payment_reference, status, match_reason)
     VALUES (910201, 101, 9101, 910102, 'MATCHED-SETTLEMENT', '2026-11-02', 19500, 500, 'NGN', 'Bank', 'TRANSFER-REFERENCE', 'mismatch', 'Verification mismatch state')`);
@@ -365,7 +382,37 @@ try {
       20, 20, 20, false, 'completed', 'supports_hypothesis', 1)`));
   await expectRejection("experiment sales cannot exceed enquiries", () => db.query(`UPDATE revenue_experiments
     SET baseline_enquiries = 0, baseline_sales = 1 WHERE id = 910408`));
+  await db.query(`INSERT INTO revenue_experiment_assignments
+    (id, workspace_id, experiment_id, subject_hash, variant, allocation_hash, comparison_basis_points, assigned_by)
+    VALUES (910409, 101, 910408, repeat('c', 64), 'baseline', repeat('d', 64), 5000, 1)`);
+  await db.query(`INSERT INTO revenue_experiment_exposures
+    (id, workspace_id, experiment_id, assignment_id, event_key_hash, evidence_hash, occurred_at, recorded_by)
+    VALUES (910410, 101, 910408, 910409, repeat('e', 64), repeat('f', 64), '2026-11-15T12:00:00Z', 1)`);
+  await db.query(`UPDATE revenue_experiment_assignments
+    SET exposure_count = 1, first_exposed_at = '2026-11-15T12:00:00Z', last_exposed_at = '2026-11-15T12:00:00Z'
+    WHERE id = 910409`);
+  await expectRejection("experiment exposure event hashes are idempotent", () => db.query(`INSERT INTO revenue_experiment_exposures
+    (workspace_id, experiment_id, assignment_id, event_key_hash, evidence_hash, occurred_at, recorded_by)
+    VALUES (101, 910408, 910409, repeat('e', 64), repeat('f', 64), '2026-11-15T12:00:00Z', 1)`));
+  await expectRejection("experiment subjects must be hashes", () => db.query(`INSERT INTO revenue_experiment_assignments
+    (workspace_id, experiment_id, subject_hash, variant, allocation_hash, comparison_basis_points, assigned_by)
+    VALUES (101, 910408, 'raw-subject-reference', 'baseline', repeat('d', 64), 5000, 1)`));
+  await expectRejection("assignment variant and allocation are immutable", () => db.query("UPDATE revenue_experiment_assignments SET variant = 'comparison' WHERE id = 910409"));
+  await expectRejection("allocation cannot change after assignment", () => db.query("UPDATE revenue_experiments SET comparison_basis_points = 6000 WHERE id = 910408"));
+  await expectRejection("exposure evidence is immutable", () => db.query("UPDATE revenue_experiment_exposures SET evidence_hash = repeat('a', 64) WHERE id = 910410"));
+  await db.query(`INSERT INTO revenue_experiments
+    (id, workspace_id, market_profile_id, name, hypothesis, baseline_description, comparison_description,
+     start_date, end_date, stopping_rule, minimum_enquiries_per_group, status, conclusion, created_by)
+    VALUES (910411, 101, 9101, 'Second controlled comparison', 'A separate comparison must retain its own evidence.',
+      'Original page', 'Specific page', '2026-11-01', '2026-11-30', 'Stop after twenty enquiries per group.', 20, 'running', 'not_evaluated', 1)`);
+  await db.query(`INSERT INTO revenue_experiment_assignments
+    (id, workspace_id, experiment_id, subject_hash, variant, allocation_hash, comparison_basis_points, assigned_by)
+    VALUES (910412, 101, 910411, repeat('1', 64), 'comparison', repeat('2', 64), 5000, 1)`);
+  await expectRejection("exposures cannot link another experiment's assignment", () => db.query(`INSERT INTO revenue_experiment_exposures
+    (workspace_id, experiment_id, assignment_id, event_key_hash, evidence_hash, occurred_at, recorded_by)
+    VALUES (101, 910408, 910412, repeat('3', 64), repeat('4', 64), '2026-11-15T12:00:00Z', 1)`));
   results.push("revenue agreements, evidence, money, immutable statements, feedback and experiment constraints");
+  results.push("deterministic experiment allocations, hashed assignments and immutable idempotent exposure evidence");
 
   await expectRejection("SEO sites require explicit crawl authorization", () => db.query(`INSERT INTO seo_sites
     (workspace_id, name, base_url, authorization_confirmed, created_by)
@@ -405,7 +452,7 @@ try {
   results.push("advanced SEO authorization, evidence, scheduling and deployment constraints");
 
   await db.query("SELECT set_config('app.workspace_id', '202', false)");
-  const revenueTables = ["commercial_agreements", "revenue_readiness", "revenue_enquiries", "revenue_assessments", "revenue_adjustments", "revenue_statements", "revenue_statement_lines", "conversion_feedback", "revenue_experiments"];
+  const revenueTables = ["commercial_agreements", "revenue_readiness", "revenue_enquiries", "revenue_assessments", "revenue_adjustments", "revenue_statements", "revenue_statement_lines", "conversion_feedback", "revenue_experiments", "revenue_experiment_assignments", "revenue_experiment_exposures"];
   const advancedSeoTables = ["seo_sites", "seo_crawl_runs", "seo_crawl_pages", "seo_issues", "seo_evidence", "seo_deployments", "seo_recommendations"];
   for (const table of advancedSeoTables) {
     const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
@@ -433,16 +480,391 @@ try {
       'Disputed entries are excluded and corrections use immutable credit lines.', 1)`));
   const crossTenantAssessmentUpdate = await db.query("UPDATE revenue_assessments SET fee_minor = 0 WHERE id = 910403");
   assert.equal(crossTenantAssessmentUpdate.rowCount, 0);
-  results.push("all nine revenue-assurance tables enforce tenant reads and writes");
+  results.push("all eleven revenue-assurance tables enforce tenant reads and writes");
+
+  await db.query("SELECT set_config('app.workspace_id', '101', false)");
+  const publicForm = await db.query(`INSERT INTO lead_forms
+    (workspace_id, name, token_hash, allowed_origins, created_by)
+    VALUES (101, 'Public acquisition test', repeat('a', 64), '["https://tenant-one.example"]'::jsonb, 1)
+    RETURNING id`);
+  const firstLeadClaim = await db.query(`SELECT accepted FROM claim_public_form_request(
+    repeat('a', 64), 'https://tenant-one.example', repeat('1', 64), repeat('b', 64))`);
+  assert.equal(firstLeadClaim.rows[0].accepted, true);
+  const duplicateLeadClaim = await db.query(`SELECT accepted FROM claim_public_form_request(
+    repeat('a', 64), 'https://tenant-one.example', repeat('1', 64), repeat('b', 64))`);
+  assert.equal(duplicateLeadClaim.rows[0].accepted, false);
+  const wrongOrigin = await db.query(`SELECT * FROM claim_public_form_request(
+    repeat('a', 64), 'https://attacker.example', repeat('1', 64), repeat('c', 64))`);
+  assert.equal(wrongOrigin.rows.length, 0);
+  await db.query(`INSERT INTO public_form_requests
+    (workspace_id, lead_form_id, ip_hash, submission_hash, request_kind)
+    SELECT 101, $1, repeat('1', 64), lpad((series + 100)::text, 64, '0'), 'lead'
+    FROM generate_series(1, 9) series`, [publicForm.rows[0].id]);
+  const leadRateLimited = await db.query(`SELECT accepted FROM claim_public_form_request(
+    repeat('a', 64), 'https://tenant-one.example', repeat('1', 64), repeat('d', 64))`);
+  assert.equal(leadRateLimited.rows[0].accepted, false);
+  const independentTouchpoint = await db.query(`SELECT accepted FROM claim_public_touchpoint(
+    repeat('a', 64), 'https://tenant-one.example', repeat('1', 64), repeat('e', 64))`);
+  assert.equal(independentTouchpoint.rows[0].accepted, true);
+  const duplicateTouchpoint = await db.query(`SELECT accepted FROM claim_public_touchpoint(
+    repeat('a', 64), 'https://tenant-one.example', repeat('1', 64), repeat('e', 64))`);
+  assert.equal(duplicateTouchpoint.rows[0].accepted, false);
+  results.push("public form origin, deduplication, FOUND semantics, and independent rate counters");
+
+  await expectRejection("cross-tenant CRM lead insert blocked", () => db.query(`INSERT INTO crm_leads
+    (workspace_id, lead_reference, customer_name, email, contact_hash, source_channel,
+     consent_basis, consent_note, response_sla_due_at, submission_hash)
+    VALUES (202, 'cross-tenant-lead', 'Invalid', 'cross@example.com', repeat('f', 64),
+     'other', 'explicit_consent', 'Test only', now() + interval '1 hour', repeat('0', 64))`));
+  results.push("acquisition and CRM tenant write isolation");
+
+  await db.query(`INSERT INTO connections (id, workspace_id, provider, account_name, external_account_id, status, access)
+    VALUES (9401, 101, 'google_ads', 'SQL creative deployment', '1234567890', 'connected', 'write')`);
+  await expectRejection("creative-chain acceptance requires an external ad and complete evidence", () => db.query(`INSERT INTO campaign_deployments
+    (workspace_id, market_profile_id, connection_id, creative_id, requested_by, approved_by, provider,
+     plan_hash, plan, creative_hash, creative_snapshot, provider_resources, status,
+     external_campaign_id, external_call_made, attempt_count, idempotency_key, approved_at, completed_at)
+    VALUES (101, 9101, 9401, 8080, 1, 3, 'google_ads', repeat('a', 64), '{}',
+     repeat('b', 64), '{"id":8080}'::jsonb,
+     '{"chainComplete":true,"countryCode":"PT","externalCampaignId":"88"}'::jsonb,
+     'accepted', '88', true, 1, 'sql-creative-missing-ad', now(), now())`));
+  await db.query(`INSERT INTO campaign_deployments
+    (id, workspace_id, market_profile_id, connection_id, creative_id, requested_by, approved_by, provider,
+     plan_hash, plan, creative_hash, creative_snapshot, provider_resources, status,
+     external_campaign_id, external_call_made, attempt_count, idempotency_key, approved_at, completed_at)
+    VALUES (9401, 101, 9101, 9401, 8080, 1, 3, 'google_ads', repeat('c', 64), '{}',
+     repeat('d', 64), '{"id":8080,"reviewedBy":3}'::jsonb,
+     '{"chainComplete":true,"countryCode":"PT","externalCampaignId":"88","externalAdGroupId":"99","externalAdId":"55"}'::jsonb,
+     'accepted', '88', true, 1, 'sql-creative-complete', now(), now())`);
+  await expectRejection("creative deployment cannot exceed one provider attempt", () =>
+    db.query("UPDATE campaign_deployments SET attempt_count = 2 WHERE id = 9401"));
+  await expectRejection("blocked creative deployment cannot claim a provider request", () => db.query(`INSERT INTO campaign_deployments
+    (workspace_id, connection_id, creative_id, requested_by, provider, plan_hash, plan,
+     creative_hash, creative_snapshot, status, external_call_made, attempt_count, idempotency_key)
+    VALUES (101, 9401, 8080, 1, 'google_ads', repeat('e', 64), '{}', repeat('f', 64),
+     '{"id":8080}'::jsonb, 'blocked', true, 1, 'sql-creative-false-blocked')`));
+  results.push("creative deployments preserve independent evidence, complete acceptance, and one attempt");
+
+  await db.query(`INSERT INTO connections (id, workspace_id, provider, account_name, status)
+    VALUES (9301, 101, 'stripe', 'Collection verification', 'connected')`);
+  await db.query(`INSERT INTO revenue_statements
+    (id, workspace_id, market_profile_id, statement_reference, period_start, period_end,
+     currency, status, eligible_minor, fee_minor, created_by)
+    VALUES (920010, 101, 9101, 'COLLECTION-EVIDENCE-TEST', '2026-01-01', '2026-01-31',
+     'NGN', 'issued', 10000, 1000, 1)`);
+  await db.query(`INSERT INTO connector_records
+    (id, workspace_id, connection_id, record_kind, external_id, payload_hash, payload, source_created_at)
+    VALUES
+    (9302, 101, 9301, 'stripe_payment_intent', 'pi_collection_600', repeat('a', 64),
+     '{"status":"succeeded","livemode":true,"amount":600,"amountReceived":600,"currency":"NGN","metadata":{"statement_id":"920010","workspace_id":"101"}}'::jsonb, now()),
+    (9303, 101, 9301, 'stripe_payment_intent', 'pi_collection_400', repeat('b', 64),
+     '{"status":"succeeded","livemode":true,"amount":400,"amountReceived":400,"currency":"NGN","metadata":{"statement_id":"920010","workspace_id":"101"}}'::jsonb, now()),
+    (9304, 101, 9301, 'stripe_payment_intent', 'pi_wrong_statement', repeat('c', 64),
+     '{"status":"succeeded","livemode":true,"amount":1000,"amountReceived":1000,"currency":"NGN","metadata":{"statement_id":"999999","workspace_id":"101"}}'::jsonb, now())`);
+  await db.query(`INSERT INTO statement_collections
+    (workspace_id, statement_id, connector_record_id, external_payment_id, amount_minor, currency, collected_at)
+    VALUES (101, 920010, 9302, 'pi_collection_600', 600, 'NGN', now())`);
+  await db.query("UPDATE revenue_statements SET status = 'partially_paid' WHERE id = 920010");
+  await expectRejection("paid statement requires full immutable collection coverage", () => db.query("UPDATE revenue_statements SET status = 'paid' WHERE id = 920010"));
+  await expectRejection("collection rejects mismatched statement metadata", () => db.query(`INSERT INTO statement_collections
+    (workspace_id, statement_id, connector_record_id, external_payment_id, amount_minor, currency, collected_at)
+    VALUES (101, 920010, 9304, 'pi_wrong_statement', 1000, 'NGN', now())`));
+  await db.query(`INSERT INTO statement_collections
+    (workspace_id, statement_id, connector_record_id, external_payment_id, amount_minor, currency, collected_at)
+    VALUES (101, 920010, 9303, 'pi_collection_400', 400, 'NGN', now())`);
+  await db.query("UPDATE revenue_statements SET status = 'paid' WHERE id = 920010");
+  await expectRejection("statement collection evidence is immutable", () => db.query("DELETE FROM statement_collections WHERE connector_record_id = 9302"));
+  results.push("partial receipts, statement metadata, full paid evidence, and immutable collections");
+
+  await db.query(`INSERT INTO connections (id, workspace_id, provider, account_name, status)
+    VALUES (9305, 101, 'hubspot', 'CRM verification', 'connected')`);
+  await db.query(`INSERT INTO crm_leads
+    (id, workspace_id, lead_reference, customer_name, email, contact_hash, source_channel,
+     consent_basis, consent_note, response_sla_due_at, submission_hash)
+    VALUES (9401, 101, 'CRM-VERIFICATION-LEAD', 'CRM Verification', 'crm@example.com', repeat('a', 64),
+     'other', 'legitimate_interest', 'CRM import; no marketing permission inferred', now() + interval '1 day', repeat('b', 64))`);
+  await db.query(`INSERT INTO crm_provider_links
+    (id, workspace_id, lead_id, connection_id, external_id, payload_hash, last_inbound_at)
+    VALUES (9402, 101, 9401, 9305, '7001', repeat('c', 64), now())`);
+  await db.query(`INSERT INTO crm_sync_operations
+    (workspace_id, lead_id, connection_id, direction, status, idempotency_key, payload_hash,
+     external_call_made, provider_accepted, external_id, created_by, completed_at)
+    VALUES (101, 9401, 9305, 'outbound', 'accepted', 'crm-verification-outbound', repeat('c', 64),
+     true, true, '7001', 1, now())`);
+  await expectRejection("accepted CRM write requires provider evidence", () => db.query(`INSERT INTO crm_sync_operations
+    (workspace_id, lead_id, connection_id, direction, status, idempotency_key, payload_hash, created_by, completed_at)
+    VALUES (101, 9401, 9305, 'outbound', 'accepted', 'crm-invalid-acceptance', repeat('d', 64), 1, now())`));
+  const invitation = await db.query(`INSERT INTO workspace_invitations
+    (workspace_id, email, role, token_hash, invited_by, expires_at)
+    VALUES (101, 'two@example.com', 'analyst', repeat('e', 64), 1, now() + interval '7 days') RETURNING id`);
+  const accepted = await db.query(`SELECT * FROM accept_workspace_invitation(repeat('e', 64), 2, 'two@example.com')`);
+  assert.equal(Number(accepted.rows[0].workspace_id), 101);
+  assert.equal(accepted.rows[0].role, 'analyst');
+  assert.equal((await db.query(`SELECT * FROM accept_workspace_invitation(repeat('e', 64), 2, 'two@example.com')`)).rows.length, 0);
+  await db.query("UPDATE memberships SET suspended_at = now(), suspended_by = 1 WHERE workspace_id = 101 AND user_id = 2");
+  const suspendedWorkspaces = await db.query("SELECT id FROM list_user_workspaces(2) ORDER BY id");
+  assert.deepEqual(suspendedWorkspaces.rows.map((row) => Number(row.id)), [202]);
+  await db.query(`INSERT INTO workspace_invitations
+    (workspace_id, email, role, token_hash, invited_by, expires_at)
+    VALUES (101, 'two@example.com', 'marketer', repeat('f', 64), 1, now() + interval '7 days')`);
+  await db.query(`SELECT * FROM accept_workspace_invitation(repeat('f', 64), 2, 'two@example.com')`);
+  const restored = await db.query("SELECT role, suspended_at FROM memberships WHERE workspace_id = 101 AND user_id = 2");
+  assert.equal(restored.rows[0].role, 'marketer');
+  assert.equal(restored.rows[0].suspended_at, null);
+  assert.ok(invitation.rows[0].id);
+  results.push("one-time invitations, suspension-aware workspace listing, and membership restoration");
+
+  await db.query("SELECT set_config('app.workspace_id', '202', false)");
+  for (const table of ["workspace_invitations", "crm_provider_links", "crm_sync_operations"]) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table} WHERE workspace_id = 101`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one lifecycle rows`);
+  }
+  await expectRejection("CRM provider link cross-tenant INSERT blocked", () => db.query(`INSERT INTO crm_provider_links
+    (workspace_id, lead_id, connection_id, external_id, payload_hash)
+    VALUES (101, 9401, 9305, 'cross-tenant-crm', repeat('0', 64))`));
+  results.push("workspace invitation and CRM mapping tables enforce forced tenant isolation");
+
+  await db.query("SELECT set_config('app.workspace_id', '101', false)");
+  await db.query(`INSERT INTO connections (id, workspace_id, provider, account_name, external_account_id, status, config) VALUES
+    (9403, 101, 'resend', 'SQL Resend', NULL, 'connected', '{"inboundEmail":"replies@example.com"}'),
+    (9404, 101, 'whatsapp', 'SQL WhatsApp', 'sql-phone-number-id', 'connected', '{}')`);
+  await db.query(`INSERT INTO messaging_contacts
+    (id, workspace_id, full_name, email, phone_e164, email_consent_at, email_consent_source, whatsapp_opt_in_at, whatsapp_opt_in_source, created_by) VALUES
+    (9501, 101, 'SQL Email Contact', 'sql-email@example.com', NULL, now(), 'Signed form consent', NULL, '', 1),
+    (9502, 101, 'SQL No Consent', 'sql-no-consent@example.com', NULL, NULL, '', NULL, '', 1),
+    (9503, 101, 'SQL WhatsApp Contact', NULL, '+2348012345678', NULL, '', now(), 'Signed WhatsApp opt-in', 1)`);
+  await expectRejection("messaging consent evidence requires the matching channel address", () => db.query(`INSERT INTO messaging_contacts
+    (workspace_id, full_name, email_consent_at, email_consent_source, created_by)
+    VALUES (101, 'Invalid Consent', now(), 'Unsupported claim', 1)`));
+  await expectRejection("messaging phone numbers must use E.164", () => db.query(`INSERT INTO messaging_contacts
+    (workspace_id, full_name, phone_e164, created_by) VALUES (101, 'Invalid Phone', '08012345678', 1)`));
+  await db.query("INSERT INTO messaging_lists (id, workspace_id, name, created_by) VALUES (9521, 101, 'SQL permissioned list', 1)");
+  await db.query(`INSERT INTO messaging_list_members (workspace_id, list_id, contact_id, added_by) VALUES
+    (101, 9521, 9501, 1), (101, 9521, 9502, 1), (101, 9521, 9503, 1)`);
+  await db.query("INSERT INTO messaging_segments (id, workspace_id, name, channel, definition, created_by) VALUES (9531, 101, 'SQL segment', 'email', '{\"listIds\":[9521]}', 1)");
+  await db.query(`INSERT INTO messaging_templates
+    (id, workspace_id, channel, name, subject, body, provider_template_name, provider_status, provider_status_evidence, status, created_by) VALUES
+    (9511, 101, 'email', 'SQL email template', 'SQL subject', 'SQL body', '', 'not_applicable', '', 'active', 1),
+    (9512, 101, 'whatsapp', 'SQL WhatsApp template', '', 'SQL body', 'sql_approved_template', 'approved', 'Human inspected provider approval', 'active', 1)`);
+  await expectRejection("approved WhatsApp templates require human-recorded evidence", () => db.query(`INSERT INTO messaging_templates
+    (workspace_id, channel, name, body, provider_template_name, provider_status, status, created_by)
+    VALUES (101, 'whatsapp', 'Invalid provider approval', 'Body', 'unverified_template', 'approved', 'active', 1)`));
+  await db.query(`INSERT INTO messaging_campaigns
+    (id, workspace_id, connection_id, template_id, segment_id, name, channel, status, created_by, approved_by, approved_at, scheduled_for)
+    VALUES (9541, 101, 9403, 9511, 9531, 'SQL campaign', 'email', 'scheduled', 1, 3, now(), now() + interval '1 day')`);
+  await expectRejection("messaging campaigns reject same-person approval", () => db.query(`INSERT INTO messaging_campaigns
+    (workspace_id, connection_id, template_id, segment_id, name, channel, status, created_by, approved_by, approved_at)
+    VALUES (101, 9403, 9511, 9531, 'Invalid self-approved campaign', 'email', 'approved', 1, 1, now())`));
+  await expectRejection("scheduled messaging campaigns require a schedule", () => db.query(`INSERT INTO messaging_campaigns
+    (workspace_id, connection_id, template_id, segment_id, name, channel, status, created_by, approved_by, approved_at)
+    VALUES (101, 9403, 9511, 9531, 'Invalid scheduled campaign', 'email', 'scheduled', 1, 3, now())`));
+  await db.query(`INSERT INTO messaging_sequences
+    (id, workspace_id, connection_id, name, channel, status, created_by, approved_by, approved_at)
+    VALUES (9542, 101, 9404, 'SQL sequence', 'whatsapp', 'active', 1, 3, now())`);
+  await db.query("INSERT INTO messaging_sequence_steps (workspace_id, sequence_id, template_id, position, delay_minutes) VALUES (101, 9542, 9512, 1, 60)");
+  await expectRejection("messaging sequences reject same-person activation", () => db.query(`INSERT INTO messaging_sequences
+    (workspace_id, connection_id, name, channel, status, created_by, approved_by, approved_at)
+    VALUES (101, 9404, 'Invalid self-approved sequence', 'whatsapp', 'active', 1, 1, now())`));
+  await db.query(`INSERT INTO messaging_deliveries
+    (id, workspace_id, campaign_id, contact_id, connection_id, template_id, requested_by, provider, scheduled_for, idempotency_key, payload_hash)
+    VALUES (9551, 101, 9541, 9501, 9403, 9511, 1, 'resend', now(), 'sql-delivery-one', repeat('a', 64))`);
+  await expectRejection("provider acceptance requires request evidence and an external message id", () => db.query(`UPDATE messaging_deliveries
+    SET provider_accepted = true, status = 'accepted', completed_at = now() WHERE id = 9551`));
+  await db.query(`UPDATE messaging_deliveries SET external_call_made = true, external_message_id = 'sql-message-accepted',
+    provider_accepted = true, status = 'accepted', attempt_count = 1, last_attempt_at = now(), completed_at = now() WHERE id = 9551`);
+  await expectRejection("messaging deliveries cannot exceed one provider attempt", () => db.query("UPDATE messaging_deliveries SET attempt_count = 2 WHERE id = 9551"));
+  await db.query(`INSERT INTO messaging_events
+    (id, workspace_id, delivery_id, contact_id, provider, external_event_id, external_message_id, event_type, payload_hash, details, signature_verified, occurred_at)
+    VALUES (9561, 101, 9551, 9501, 'resend', 'sql-event-delivered', 'sql-message-accepted', 'email.delivered', repeat('b', 64), '{}', true, now())`);
+  await expectRejection("messaging events require verified provider signatures", () => db.query(`INSERT INTO messaging_events
+    (workspace_id, delivery_id, contact_id, provider, external_event_id, external_message_id, event_type, payload_hash, signature_verified, occurred_at)
+    VALUES (101, 9551, 9501, 'resend', 'sql-event-unsigned', 'sql-message-accepted', 'email.delivered', repeat('c', 64), false, now())`));
+  await expectRejection("messaging event ids are idempotent", () => db.query(`INSERT INTO messaging_events
+    (workspace_id, delivery_id, contact_id, provider, external_event_id, external_message_id, event_type, payload_hash, signature_verified, occurred_at)
+    VALUES (101, 9551, 9501, 'resend', 'sql-event-delivered', 'sql-message-accepted', 'email.delivered', repeat('b', 64), true, now())`));
+  await db.query(`INSERT INTO messaging_suppressions
+    (workspace_id, contact_id, channel, address, address_hash, reason, source_event_id)
+    VALUES (101, 9501, 'email', 'sql-email@example.com', repeat('d', 64), 'bounce', 'sql-event-delivered')`);
+  const resolvedDelivery = await db.query("SELECT * FROM resolve_messaging_delivery('resend', 'sql-message-accepted')");
+  assert.equal(Number(resolvedDelivery.rows[0].workspace_id), 101);
+  assert.equal(Number(resolvedDelivery.rows[0].delivery_id), 9551);
+  assert.equal((await db.query("SELECT * FROM resolve_messaging_connection('whatsapp', 'sql-phone-number-id')")).rows.length, 1);
+  assert.equal((await db.query("SELECT * FROM resolve_messaging_inbox('resend', 'replies@example.com')")).rows.length, 1);
+  results.push("permissioned messaging consent, approvals, one-attempt, signature, idempotency and resolver constraints");
+
+  await db.query("SELECT set_config('app.workspace_id', '202', false)");
+  const messagingTables = ["messaging_contacts", "messaging_lists", "messaging_list_members", "messaging_segments", "messaging_templates", "messaging_campaigns", "messaging_sequences", "messaging_sequence_steps", "messaging_deliveries", "messaging_events", "messaging_suppressions"];
+  for (const table of messagingTables) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one messaging rows`);
+  }
+  await expectRejection("messaging cross-tenant INSERT blocked", () => db.query(`INSERT INTO messaging_contacts
+    (workspace_id, full_name, email, created_by) VALUES (101, 'Cross Tenant', 'cross-messaging@example.com', 1)`));
+  results.push("all eleven messaging tables enforce forced tenant reads and writes");
+
+  await db.query("SELECT set_config('app.workspace_id', '101', false)");
+  await db.query(`INSERT INTO connections
+    (id, workspace_id, provider, account_name, external_account_id, status, access)
+    VALUES (9601, 101, 'meta_page', 'SQL Facebook Page', '123456789', 'connected', 'write')`);
+  await db.query(`INSERT INTO social_posts
+    (id, workspace_id, connection_id, created_by, approved_by, body, content_hash, idempotency_key,
+     status, external_post_id, external_call_made, attempt_count, approved_at, last_attempt_at, published_at, verified_at)
+    VALUES (9601, 101, 9601, 1, 3, 'SQL verified Page post', repeat('a', 64), 'sql-social-verified',
+     'verified', '123456789_9601', true, 1, now(), now(), now(), now())`);
+  await expectRejection("social publication rejects same-person approval", () => db.query(`INSERT INTO social_posts
+    (workspace_id, connection_id, created_by, approved_by, body, content_hash, idempotency_key, status, approved_at)
+    VALUES (101, 9601, 1, 1, 'Invalid self approval', repeat('b', 64), 'sql-social-self-approval', 'approved', now())`));
+  await expectRejection("social acceptance requires request and external-post evidence", () => db.query(`INSERT INTO social_posts
+    (workspace_id, connection_id, created_by, approved_by, body, content_hash, idempotency_key, status, approved_at)
+    VALUES (101, 9601, 1, 3, 'Missing provider evidence', repeat('c', 64), 'sql-social-no-evidence', 'accepted', now())`));
+  await expectRejection("social posts cannot exceed one publish attempt", () => db.query("UPDATE social_posts SET attempt_count = 2 WHERE id = 9601"));
+  await db.query(`INSERT INTO social_inbox_items
+    (id, workspace_id, social_post_id, connection_id, external_comment_id, author_name, message, payload_hash, provider_created_at)
+    VALUES (9611, 101, 9601, 9601, 'comment_9601', 'SQL Visitor', 'A comment is not marketing consent', repeat('d', 64), now())`);
+  await expectRejection("social comment identities are idempotent", () => db.query(`INSERT INTO social_inbox_items
+    (workspace_id, social_post_id, connection_id, external_comment_id, message, payload_hash)
+    VALUES (101, 9601, 9601, 'comment_9601', 'Duplicate provider comment', repeat('e', 64))`));
+  results.push("social posts enforce independent approval, one attempt, provider evidence, and comment idempotency");
+
+  await db.query(`INSERT INTO scheduled_jobs
+    (id, workspace_id, created_by, name, kind, frequency, next_run_at, config)
+    VALUES (9701, 101, 1, 'SQL evidence report', 'performance_report', 'weekly', now() + interval '1 day', '{"lookbackDays":30,"freshnessHours":48}')`);
+  await db.query(`INSERT INTO automation_runs
+    (id, workspace_id, job_id, kind, status, idempotency_key, external_call_made, completed_at)
+    VALUES (9701, 101, 9701, 'performance_report', 'completed', 'sql-report-run-9701', true, now())`);
+  await expectRejection("ready report requires storage read-back evidence", () => db.query(`INSERT INTO report_runs
+    (workspace_id, job_id, automation_run_id, status, period_start, period_end, freshness_cutoff_at,
+     object_key, file_name, sha256, size_bytes, content_type, storage_call_made, completed_at)
+    VALUES (101, 9701, 9701, 'ready', now() - interval '30 days', now(), now() - interval '48 hours',
+     'workspaces/101/reports/unverified.md', 'unverified.md', repeat('a', 64), 100, 'text/markdown', true, now())`));
+  await db.query(`INSERT INTO report_runs
+    (id, workspace_id, job_id, automation_run_id, status, period_start, period_end, freshness_status,
+     freshness_cutoff_at, source_summary, object_key, file_name, sha256, size_bytes, content_type,
+     storage_call_made, storage_verified, generated_by, completed_at)
+    VALUES (9701, 101, 9701, 9701, 'ready', now() - interval '30 days', now(), 'current',
+     now() - interval '48 hours', '{"performance":{"rows":0}}', 'workspaces/101/reports/9701/report.md',
+     'report-9701.md', repeat('a', 64), 1024, 'text/markdown', true, true, 1, now())`);
+  await expectRejection("ready report output is immutable", () => db.query("UPDATE report_runs SET sha256 = repeat('b', 64) WHERE id = 9701"));
+  await expectRejection("report evidence cannot be deleted directly", () => db.query("DELETE FROM report_runs WHERE id = 9701"));
+  await db.query(`INSERT INTO notification_preferences
+    (workspace_id, user_id, report_ready_email, freshness_in_app) VALUES (101, 1, true, false)`);
+  await expectRejection("notification preferences are unique per workspace user", () => db.query("INSERT INTO notification_preferences (workspace_id, user_id) VALUES (101, 1)"));
+  await db.query(`INSERT INTO report_deliveries
+    (id, workspace_id, report_run_id, recipient_user_id, channel, provider, status, detail)
+    VALUES (9701, 101, 9701, 1, 'email', 'resend', 'pending', 'Preparing one provider request')`);
+  await expectRejection("email acceptance requires request and provider id evidence", () => db.query(`UPDATE report_deliveries
+    SET status = 'accepted', completed_at = now() WHERE id = 9701`));
+  await db.query(`UPDATE report_deliveries SET status = 'accepted', external_call_made = true,
+    external_id = 'sql-report-email-9701', detail = 'Accepted only; inbox delivery is not confirmed', completed_at = now() WHERE id = 9701`);
+  await expectRejection("accepted report delivery evidence is immutable", () => db.query("UPDATE report_deliveries SET detail = 'Delivered' WHERE id = 9701"));
+  await db.query(`INSERT INTO notifications (id, workspace_id, recipient_user_id, severity, category, title, body)
+    VALUES (9702, 101, 1, 'info', 'report_ready', 'SQL report ready', 'Stored locally')`);
+  await db.query(`INSERT INTO report_deliveries
+    (workspace_id, report_run_id, recipient_user_id, channel, provider, status, notification_id, detail, completed_at)
+    VALUES (101, 9701, 1, 'in_app', 'local', 'recorded', 9702, 'Workspace notification persisted', now())`);
+  results.push("scheduled reports enforce storage evidence, immutable outputs, preferences, and distinct delivery acceptance");
+
+  await db.query(`INSERT INTO decision_policies (id, workspace_id, use_case) VALUES (9801, 101, 'kimi_routing')`);
+  await db.query(`INSERT INTO decision_runs
+    (id, workspace_id, policy_id, requested_by, use_case, subject_type, subject_id, idempotency_key,
+     state_hash, status, mode, requested_model, resolved_model, question_set_version, question_order,
+     question_order_hash, min_confidence, answers, recommended_route, confidence, external_call_made,
+     review_disposition, final_route, reviewed_by, reviewed_at, completed_at)
+    VALUES
+    (9801, 101, 9801, 1, 'kimi_routing', 'kimi_task', 'sql-eval-a', 'sql-eval-a', repeat('a', 64),
+     'completed', 'shadow', 'jev-a', 'jev-a', 1, '{"route":["kimi","clarify"]}', repeat('b', 64),
+     0.7, '{"route":{"choice":"kimi","confidence":0.8}}', 'kimi', 0.8, true, 'accepted', 'kimi', 3, now(), now()),
+    (9802, 101, 9801, 1, 'kimi_routing', 'kimi_task', 'sql-eval-a', 'sql-eval-a-reversed', repeat('a', 64),
+     'completed', 'shadow', 'jev-a', 'jev-a', 1, '{"route":["clarify","kimi"]}', repeat('c', 64),
+     0.7, '{"route":{"choice":"clarify","confidence":0.6}}', 'clarify', 0.6, true, 'pending', NULL, NULL, NULL, now())`);
+  await expectRejection("decision option-order hash requires its exact order evidence", () => db.query(`UPDATE decision_runs
+    SET question_order = NULL WHERE id = 9801`));
+  await db.query(`INSERT INTO evaluation_datasets (id, workspace_id, name, use_case, version, created_by)
+    VALUES (9801, 101, 'SQL routing benchmark', 'kimi_routing', 2, 1)`);
+  await db.query(`INSERT INTO evaluation_cases
+    (id, workspace_id, dataset_id, case_key, decision_run_id, comparison_decision_run_id, comparison_type,
+     expected_route, review_disposition, labeled_by, labeled_at)
+    VALUES (9801, 101, 9801, 'case-a', 9801, 9802, 'option_order', 'kimi', 'accepted', 3, now())`);
+  await db.query(`INSERT INTO evaluation_runs
+    (id, workspace_id, dataset_id, dataset_version, dataset_fingerprint, case_count, correct_count, accuracy,
+     brier_score, expected_calibration_error, log_loss, reviewed_count, override_count, override_rate,
+     comparison_case_count, comparison_correct_count, comparison_accuracy, accuracy_delta, route_flip_count,
+     route_flip_rate, mean_confidence_drift, model_changed_count, option_order_changed_count, created_by)
+    VALUES (9801, 101, 9801, 2, repeat('d', 64), 1, 1, 1, 0.04, 0.2, 0.223143551210,
+     1, 0, 0, 1, 0, 0, -1, 1, 1, -0.2, 0, 1, 1)`);
+  await db.query(`INSERT INTO evaluation_results
+    (id, workspace_id, evaluation_run_id, case_id, decision_run_id, expected_route, observed_route,
+     confidence, correct, brier_score, log_loss, calibration_bin, review_disposition,
+     comparison_decision_run_id, comparison_route, comparison_confidence, comparison_correct,
+     route_flipped, model_changed, option_order_changed)
+    VALUES (9801, 101, 9801, 9801, 9801, 'kimi', 'kimi', 0.8, true, 0.04,
+     0.223143551210, 8, 'accepted', 9802, 'clarify', 0.6, false, true, false, true)`);
+  await expectRejection("evaluation run metrics are immutable", () => db.query("UPDATE evaluation_runs SET accuracy = 0 WHERE id = 9801"));
+  await expectRejection("evaluation labels cannot be rewritten", () => db.query("UPDATE evaluation_cases SET expected_route = 'citations' WHERE id = 9801"));
+  await expectRejection("evaluation outcome results cannot be deleted ad hoc", () => db.query("DELETE FROM evaluation_results WHERE id = 9801"));
+  results.push("Jev evaluations preserve reviewed labels, paired option-order evidence, and immutable scored snapshots");
+
+  await db.query("SELECT set_config('app.workspace_id', '202', false)");
+  for (const table of ["social_posts", "social_inbox_items"]) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one social rows`);
+  }
+  await expectRejection("social cross-tenant INSERT blocked", () => db.query(`INSERT INTO social_posts
+    (workspace_id, connection_id, created_by, body, content_hash, idempotency_key)
+    VALUES (101, 9601, 1, 'Cross tenant social post', repeat('f', 64), 'sql-social-cross-tenant')`));
+  results.push("both social tables enforce forced tenant reads and writes");
+  for (const table of ["report_runs", "notification_preferences", "report_deliveries"]) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one reporting rows`);
+  }
+  await expectRejection("report cross-tenant INSERT blocked", () => db.query(`INSERT INTO report_runs
+    (workspace_id, job_id, period_start, period_end, freshness_cutoff_at)
+    VALUES (101, 9701, now() - interval '1 day', now(), now())`));
+  results.push("all three reporting tables enforce forced tenant reads and writes");
+  for (const table of ["evaluation_datasets", "evaluation_cases", "evaluation_runs", "evaluation_results", "evaluation_outcomes"]) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one evaluation rows`);
+  }
+  await expectRejection("evaluation cross-tenant INSERT blocked", () => db.query(`INSERT INTO evaluation_datasets
+    (workspace_id, name, use_case, created_by) VALUES (101, 'Cross tenant benchmark', 'kimi_routing', 1)`));
+  results.push("all five Jev evaluation tables enforce forced tenant reads and writes");
+
+  await db.exec("RESET ROLE");
+  await db.query("INSERT INTO workspaces (id, name, slug) VALUES (303, 'Lifecycle SQL Tenant', 'lifecycle-sql-tenant')");
+  await db.query("INSERT INTO memberships (workspace_id, user_id, role) VALUES (303, 1, 'owner'), (303, 3, 'admin')");
+  await db.exec("SET ROLE marketing_runtime");
+  await db.query("SELECT set_config('app.workspace_id', '303', false)");
+  await expectRejection("workspace retention cannot be shorter than 30 days", () => db.query("UPDATE workspaces SET retention_days = 29 WHERE id = 303"));
+  await expectRejection("workspace lifecycle approval rejects the requester", () => db.query(`INSERT INTO workspace_lifecycle_requests
+    (id, workspace_id, action, reason, requested_by, approved_by, approved_at)
+    VALUES (990001, 303, 'offboard', 'Direct SQL same-person approval fixture', 1, 1, now())`));
+  await db.query(`INSERT INTO workspace_lifecycle_requests
+    (id, workspace_id, action, reason, requested_by, approved_by, approved_at)
+    VALUES (990002, 303, 'offboard', 'Direct SQL independent approval fixture', 1, 3, now())`);
+  await expectRejection("workspace lifecycle request identity is immutable", () => db.query("UPDATE workspace_lifecycle_requests SET requested_by = 2 WHERE id = 990002"));
+  await expectRejection("workspace lifecycle evidence rejects ad hoc deletion", () => db.query("DELETE FROM workspace_lifecycle_requests WHERE id = 990002"));
+  await db.query(`INSERT INTO workspace_lifecycle_requests
+    (id, workspace_id, action, reason, requested_by, approved_by, approved_at)
+    VALUES (990003, 303, 'purge', 'Direct SQL legal hold purge fixture', 1, 3, now())`);
+  await db.query("UPDATE workspaces SET lifecycle_status = 'offboarded', legal_hold = true, purge_after = now() - interval '1 day' WHERE id = 303");
+  await expectRejection("legal hold blocks tenant purge even with second-person approval", () => db.query("SELECT purge_workspace_eligible(303)"));
+  results.push("workspace lifecycle retention, second-person, immutable request, and legal-hold constraints");
+
+  await db.query("SELECT set_config('app.workspace_id', '202', false)");
+  const lifecycleIsolation = await db.query("SELECT count(*)::integer AS count FROM workspace_lifecycle_requests WHERE workspace_id = 303");
+  assert.equal(lifecycleIsolation.rows[0].count, 0);
+  results.push("workspace lifecycle requests enforce forced tenant reads");
+  await expectRejection("workspace lifecycle cross-tenant INSERT blocked", () => db.query(`INSERT INTO workspace_lifecycle_requests
+    (workspace_id, action, reason, requested_by) VALUES (303, 'export', 'Cross tenant lifecycle export fixture', 2)`));
 
   const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
     WHERE schemaname = 'public' ORDER BY tablename`);
-  assert.equal(tables.rows.length, 52);
+  assert.equal(tables.rows.length, 95);
   assert.ok(tables.rows.every((table) => table.rowsecurity));
   const forced = await db.query(`SELECT relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relforcerowsecurity`);
   assert.deepEqual(forced.rows, []);
-  results.push("52 tables with RLS enabled and forced");
+  results.push("95 tables with RLS enabled and forced");
 
   console.log(`PostgreSQL verification passed (${results.length} checks)`);
   for (const result of results) console.log(`  ✓ ${result}`);

@@ -170,12 +170,14 @@ export type RevenueStatementView = {
   periodStart: string;
   periodEnd: string;
   currency: string;
-  status: "issued" | "disputed" | "paid" | "void";
+  status: "issued" | "partially_paid" | "disputed" | "paid" | "void";
   eligibleMinor: number;
   feeMinor: number;
   notes: string;
   createdBy: number;
   issuedAt: Date;
+  dueAt: Date | null;
+  collectionUpdatedAt: Date | null;
   lines: RevenueStatementLineView[];
 };
 
@@ -186,12 +188,40 @@ export type ConversionFeedbackView = {
   conversionName: string;
   idempotencyKey: string;
   payloadHash: string;
-  status: "prepared" | "blocked";
-  externalCallMade: false;
-  providerAccepted: false;
+  status: "prepared" | "blocked" | "sending" | "accepted" | "failed";
+  externalCallMade: boolean;
+  providerAccepted: boolean;
+  providerReference: string | null;
+  responseEvidence: Record<string, unknown> | null;
+  attemptedAt: Date | null;
+  reconciledAt: Date | null;
+  reconciliationNote: string;
   blockedReason: string;
   createdBy: number;
   createdAt: Date;
+};
+
+export type ExperimentDiagnostics = {
+  minimumSamplesMet: boolean;
+  controlledDesignConfirmed: boolean;
+  difference: number | null;
+  confidenceInterval: {
+    lower: number;
+    upper: number;
+    level: 0.95;
+    method: "Newcombe hybrid score";
+  } | null;
+  uncertaintyNote: string;
+  requestedConclusionIgnored: true;
+};
+
+export type ExperimentAssignmentEvidence = {
+  totalAssignments: number;
+  baselineAssignments: number;
+  comparisonAssignments: number;
+  baselineExposedSubjects: number;
+  comparisonExposedSubjects: number;
+  totalExposureEvents: number;
 };
 
 export type RevenueExperimentView = {
@@ -204,6 +234,7 @@ export type RevenueExperimentView = {
   endDate: string;
   stoppingRule: string;
   minimumEnquiriesPerGroup: number;
+  comparisonBasisPoints: number;
   baselineEnquiries: number;
   comparisonEnquiries: number;
   baselineSales: number;
@@ -212,6 +243,8 @@ export type RevenueExperimentView = {
   status: ExperimentStatus;
   conclusion: ExperimentConclusion;
   resultNote: string;
+  diagnostics: ExperimentDiagnostics | null;
+  assignmentEvidence: ExperimentAssignmentEvidence;
   baselineConversionRate: number | null;
   comparisonConversionRate: number | null;
   createdBy: number;
@@ -259,9 +292,9 @@ export type RevenueWorkspaceView = {
   experiments: RevenueExperimentView[];
   summary: RevenueSummary;
   external: {
-    conversionFeedbackSent: false;
-    providerAcceptanceClaimed: false;
-    livePaymentSync: false;
+    conversionFeedbackSent: boolean;
+    providerAcceptanceClaimed: boolean;
+    livePaymentSync: boolean;
     performanceGuaranteed: false;
     incrementalityProven: false;
   };
@@ -340,17 +373,52 @@ export function evaluateExperiment(input: {
   baselineSales: number;
   comparisonSales: number;
   controlledDesignConfirmed: boolean;
-  proposedConclusion: Exclude<ExperimentConclusion, "not_evaluated" | "insufficient_data">;
 }) {
-  const insufficient = !input.controlledDesignConfirmed
-    || input.baselineEnquiries < input.minimumEnquiriesPerGroup
-    || input.comparisonEnquiries < input.minimumEnquiriesPerGroup
-    || input.baselineEnquiries <= 0
-    || input.comparisonEnquiries <= 0;
+  const minimumSamplesMet = input.baselineEnquiries >= input.minimumEnquiriesPerGroup
+    && input.comparisonEnquiries >= input.minimumEnquiriesPerGroup
+    && input.baselineEnquiries > 0
+    && input.comparisonEnquiries > 0;
+  const insufficient = !input.controlledDesignConfirmed || !minimumSamplesMet;
+  const baselineConversionRate = input.baselineEnquiries > 0 ? input.baselineSales / input.baselineEnquiries : null;
+  const comparisonConversionRate = input.comparisonEnquiries > 0 ? input.comparisonSales / input.comparisonEnquiries : null;
+  const wilson = (successes: number, total: number) => {
+    const z = 1.959963984540054;
+    const proportion = successes / total;
+    const denominator = 1 + (z * z) / total;
+    const center = (proportion + (z * z) / (2 * total)) / denominator;
+    const margin = (z * Math.sqrt((proportion * (1 - proportion) + (z * z) / (4 * total)) / total)) / denominator;
+    return { lower: Math.max(0, center - margin), upper: Math.min(1, center + margin) };
+  };
+  let difference: number | null = null;
+  let confidenceInterval: { lower: number; upper: number; level: 0.95; method: "Newcombe hybrid score" } | null = null;
+  let conclusion: ExperimentConclusion = "insufficient_data";
+  if (!insufficient && baselineConversionRate !== null && comparisonConversionRate !== null) {
+    const baseline = wilson(input.baselineSales, input.baselineEnquiries);
+    const comparison = wilson(input.comparisonSales, input.comparisonEnquiries);
+    difference = comparisonConversionRate - baselineConversionRate;
+    const lower = difference - Math.sqrt(
+      (comparisonConversionRate - comparison.lower) ** 2 + (baseline.upper - baselineConversionRate) ** 2,
+    );
+    const upper = difference + Math.sqrt(
+      (comparison.upper - comparisonConversionRate) ** 2 + (baselineConversionRate - baseline.lower) ** 2,
+    );
+    confidenceInterval = { lower, upper, level: 0.95, method: "Newcombe hybrid score" };
+    conclusion = lower > 0 ? "supports_hypothesis" : upper < 0 ? "does_not_support_hypothesis" : "inconclusive";
+  }
   return {
     status: insufficient ? "insufficient_data" as const : "completed" as const,
-    conclusion: insufficient ? "insufficient_data" as const : input.proposedConclusion,
-    baselineConversionRate: input.baselineEnquiries > 0 ? input.baselineSales / input.baselineEnquiries : null,
-    comparisonConversionRate: input.comparisonEnquiries > 0 ? input.comparisonSales / input.comparisonEnquiries : null,
+    conclusion,
+    baselineConversionRate,
+    comparisonConversionRate,
+    diagnostics: {
+      minimumSamplesMet,
+      controlledDesignConfirmed: input.controlledDesignConfirmed,
+      difference,
+      confidenceInterval,
+      uncertaintyNote: insufficient
+        ? "The controlled design and minimum group sizes are required before a diagnostic interval is calculated."
+        : "The interval describes uncertainty in this observed comparison; it does not by itself prove incrementality or future performance.",
+      requestedConclusionIgnored: true as const,
+    },
   };
 }

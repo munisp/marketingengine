@@ -33,11 +33,23 @@ import {
     expect(withinAttributionWindow("2026-11-02", "2026-11-01", 14)).toBe(false);
   });
 
-  it("returns insufficient data without a controlled design or enough observations", () => {
-    const base = { minimumEnquiriesPerGroup: 20, baselineEnquiries: 20, comparisonEnquiries: 20, baselineSales: 2, comparisonSales: 4, proposedConclusion: "supports_hypothesis" as const };
-    expect(evaluateExperiment({ ...base, controlledDesignConfirmed: false })).toMatchObject({ status: "insufficient_data", conclusion: "insufficient_data", baselineConversionRate: 0.1, comparisonConversionRate: 0.2 });
+  it("derives conclusions from controlled observations and Newcombe uncertainty", () => {
+    const base = { minimumEnquiriesPerGroup: 20, baselineEnquiries: 20, comparisonEnquiries: 20, baselineSales: 2, comparisonSales: 4 };
+    const uncontrolled = evaluateExperiment({ ...base, controlledDesignConfirmed: false });
+    expect(uncontrolled).toMatchObject({ status: "insufficient_data", conclusion: "insufficient_data", baselineConversionRate: 0.1, comparisonConversionRate: 0.2 });
+    expect(uncontrolled.diagnostics).toMatchObject({ minimumSamplesMet: true, controlledDesignConfirmed: false, confidenceInterval: null, requestedConclusionIgnored: true });
     expect(evaluateExperiment({ ...base, comparisonEnquiries: 19, comparisonSales: 4, controlledDesignConfirmed: true })).toMatchObject({ status: "insufficient_data", conclusion: "insufficient_data" });
-    expect(evaluateExperiment({ ...base, controlledDesignConfirmed: true })).toMatchObject({ status: "completed", conclusion: "supports_hypothesis" });
+    const small = evaluateExperiment({ ...base, controlledDesignConfirmed: true });
+    expect(small).toMatchObject({ status: "completed", conclusion: "inconclusive" });
+    expect(small.diagnostics.confidenceInterval?.lower).toBeLessThan(0);
+    expect(small.diagnostics.confidenceInterval?.upper).toBeGreaterThan(0);
+    const positive = evaluateExperiment({ ...base, baselineEnquiries: 100, comparisonEnquiries: 100, baselineSales: 5, comparisonSales: 25, controlledDesignConfirmed: true });
+    expect(positive).toMatchObject({ status: "completed", conclusion: "supports_hypothesis" });
+    expect(positive.diagnostics.confidenceInterval?.lower).toBeGreaterThan(0);
+    expect(positive.diagnostics.confidenceInterval?.method).toBe("Newcombe hybrid score");
+    const negative = evaluateExperiment({ ...base, baselineEnquiries: 100, comparisonEnquiries: 100, baselineSales: 25, comparisonSales: 5, controlledDesignConfirmed: true });
+    expect(negative).toMatchObject({ status: "completed", conclusion: "does_not_support_hypothesis" });
+    expect(negative.diagnostics.confidenceInterval?.upper).toBeLessThan(0);
   });
 
   it("explains the exact rule version and rejects causal overstatement", () => {

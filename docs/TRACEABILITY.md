@@ -47,6 +47,14 @@ The second reviewed video, https://youtu.be/4mTLpuQpB80, motivates putting a bou
 
 All decision runs are tenant-isolated and idempotent. No policy offers autonomous external execution. Mocked responses test request/response contracts and governance only.
 
+| Evaluation capability | Implementation | Acceptance boundary |
+| --- | --- | --- |
+| Versioned human-labeled datasets | Immutable cases snapshot accepted/overridden final human routes and reviewer identity | Pending decisions and blocked/failed runs are ineligible; labels are not model-generated |
+| Calibration and route quality | Ten confidence bins, accuracy, Brier score, bounded log loss, and override rate | Binary route-correctness calibration, not conversion or revenue probability |
+| Model and option-order regression | Same-state/threshold/question-set pairs; exact option-order evidence; accuracy delta, route flips, and confidence drift | Historical runs without order evidence cannot be paired; small samples do not establish universal rankings |
+| Downstream measurement | Immutable manual links to same-tenant enquiry and revenue-assessment snapshots | Observational links only; no automatic CRM writing, causal attribution, or incrementality |
+| Evaluation execution | Local scoring of persisted decisions with immutable run fingerprints | No provider call, autonomous action, live TypeSafe acceptance, or guaranteed future performance |
+
 ## Graphed workflow coverage
 
 | Graphed capability/workflow | Product mapping | Status |
@@ -122,10 +130,36 @@ The platform's commercial goal is implemented as an evidence workflow, not a pro
 | Deterministic success fees | Integer minor units, bounded basis points, half-up rounding, exact per-line explanation, and immutable original agreement version | Implemented |
 | Sustainable operations | Response owner/hours, fulfilment capacity, contribution per sale, expected eligible revenue, monthly platform service cost, and acceptance-blocking economics gates | Implemented as planning arithmetic; not a viability forecast |
 | Tenant statements and corrections | Deliberate post-refund-window issuance, immutable lines, duplicate-billing prevention, signed net totals, charge/credit deltas, disputes, CSV line export | Implemented locally |
-| Advertising conversion feedback | Verified-eligibility filter, privacy confirmation, payload hash, dual deduplication, and explicit blocked/no-external-call state | Preparation implemented; provider delivery deliberately not integrated |
+| Advertising conversion feedback | Verified-eligibility filter, privacy confirmation, payload hash, dual deduplication, source-preserved click IDs, and tenant-owned Google Ads/Meta delivery adapters | Preparation and mocked delivery contracts implemented; unconfigured providers remain blocked and live provider acceptance/reconciliation is still required |
 | Incrementality testing | Hypothesis, baseline/comparison, dates, stopping rule, minimum sample, controlled-design confirmation, insufficient-data outcomes, and period-specific result notes | Implemented locally; no real-world uplift claim |
 
 Industry practice is encoded as a sequence: agree commercial credit rules before acquisition; prioritize high-intent demand where suitable; ensure a named person responds during staffed hours; use demand creation selectively rather than promising universal performance; earn referrals and retention permission; optimize collected customer contribution rather than clicks alone; test causal questions separately with an adequate controlled design.
+
+## Scheduled reporting and operational evidence
+
+| Requested capability | Product implementation | Status / remaining acceptance |
+| --- | --- | --- |
+| Recurring performance and revenue reports | `performance_report` jobs reuse the existing automation ledger and bounded five-minute Temporal general dispatcher; manual generation uses the same executor | Implemented locally; live Temporal service acceptance required |
+| Durable downloadable output | Bounded Markdown aggregates, server-side object upload, independent metadata/byte read-back, size/SHA-256 checks, object-key-only persistence, and authenticated short-lived downloads | Implemented with application test doubles and browser storage stand-in; live object storage not accepted |
+| Data freshness and quota honesty | Current/stale/no-source states from source timestamps, configurable thresholds, bounded source rows, explicit oversized-source failure, per-currency totals, and no invented zero outcomes | Implemented locally |
+| Report notifications | Per-user report-ready/stale/failure preferences, persistent in-app evidence, optional tenant-Resend email, one attempt per report/recipient/channel, and separate provider acceptance | Implemented locally; no live Resend acceptance or delivery claimed |
+| Evidence retention | Immutable ready output and terminal delivery records, protected against direct deletion, with audit-compatible object metadata | Implemented locally; lifecycle purge preserves these records and report/evidence objects |
+| Honest business interpretation | Explicit separation of platform attribution, eligible collected revenue, incrementality, no-source rows, and stale evidence | Enforced in generated content and product UI |
+
+## Acquisition, messaging, closure, and lifecycle completion
+
+| Requested capability | Product implementation | Status / remaining acceptance |
+| --- | --- | --- |
+| Acquisition and CRM | Origin-bound public forms/touchpoints, lead ownership/stages/activities/recycling, revenue links, and privacy-reviewed HubSpot synchronization | Implemented locally with synthetic integration fixtures; live public-form abuse and HubSpot acceptance remain required |
+| Approved creative/campaign deployment | Immutable creative snapshots/hashes, second-person approval, tenant-owned credentials, one-attempt Meta/Google deployment, and separate provider read-back | Implemented with provider contracts; no live advertising acceptance claimed |
+| Revenue closure | Stripe sales/settlement normalization, immutable statement collections, Resend statement delivery, Stripe Checkout links, and paid-state evidence constraints | Implemented locally; checkout/email acceptance is not payment/delivery and live reconciliation remains required |
+| Permissioned lifecycle messaging | Email/WhatsApp contacts, lists, segments, templates, campaigns, sequences, approvals, suppression, signed webhooks, and provider event evidence | Implemented with mocked contracts and database integration; no live send/delivery/read/reply acceptance claimed |
+| Social publishing | Facebook Page drafts/schedules, independent approval, one-attempt publishing, read-back, and bounded comments | Implemented locally; post/comment evidence does not create engagement, consent, leads, sales, or revenue |
+| Final media evidence | Final-video object key, SHA-256, byte size, duration, and read-back constraints before completion | Implemented locally; real storage/transcoding/provider acceptance remains required |
+| Controlled revenue experiments | Keyed pseudonymous assignment/event hashes, immutable allocations/assignments/exposures, exposure evidence, and insufficient-data outcomes | Implemented locally; concurrency and adequately powered live studies remain acceptance work |
+| Interface localization | English and European Portuguese exact-message translations, local preference, document language, attributes, and `Intl` formatting | Implemented and visually accepted; specialist/provider/tenant content may intentionally remain English |
+| Offline sales | Bounded browser-only drafts, explicit SHA-256/idempotent synchronization, advisory-lock serialization, immutable receipts, and unresolved conflicts | Implemented with real PostgreSQL integration; browser save/reload/sync/receipt-refresh/conflict preservation and focused mobile outbox accepted with synthetic fixtures |
+| Workspace lifecycle | Redacted bounded exports, short-lived downloads, retention/legal hold, closure write blocking, second-person offboarding/purge, credential/token shutdown, and evidence-preserving purge | Implemented with synthetic tenant integration; retention/legal hold, export outcomes, approval rejection, write blocking, cancellation, and restoration browser-accepted. Production object cleanup and second-person browser approval remain environment acceptance work |
 
 ## Measurement boundaries
 
@@ -153,7 +187,7 @@ Industry practice is encoded as a sequence: agree commercial credit rules before
 - A platform-attributed sale is a contractual credit classification under an accepted agreement, not proof of incrementality. New/existing/repeat, channel, window, campaign, collection, adjustment, and dispute rules determine billing eligibility independently of causal claims.
 - Success fees use eligible collected minor-unit revenue after explicit deductions. Pending/mismatched non-cash settlements and unconfirmed cash are not collected evidence. Existing statement lines never change; corrections appear as later credit or charge deltas.
 - Projected readiness fees and platform contribution are arithmetic from operator-entered revenue and cost assumptions. They are not customer, revenue, profit, or platform-viability forecasts.
-- Blocked conversion-feedback rows prove local payload preparation and deduplication only. No provider call, acceptance, delivery, or modelled conversion is claimed.
+- Blocked conversion-feedback rows prove local payload preparation and deduplication only. Accepted Google Ads/Meta rows prove only the recorded provider response to one deliberate request; neither state proves attribution, ad-report inclusion, incrementality, or a new sale. Human reconciliation is not automated provider read-back.
 - An experiment with inadequate counts or an uncontrolled design concludes `insufficient_data`. A completed controlled result applies to its recorded period/design and does not guarantee future uplift.
 
 ## Parity conclusion

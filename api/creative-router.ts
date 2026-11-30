@@ -77,9 +77,21 @@ export const creativeRouter = createRouter({
     if (["approved", "published"].includes(input.status) && input.rightsStatus !== "cleared") {
       throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Rights must be cleared before approval or publication" });
     }
+    const creative = await getDb().query.creatives.findFirst({
+      where: and(eq(creatives.id, input.creativeId), eq(creatives.workspaceId, input.workspaceId)),
+    });
+    if (!creative) throw new TRPCError({ code: "NOT_FOUND", message: "Creative not found" });
+    if (["approved", "published"].includes(input.status) && creative.ownerId === ctx.user.id) {
+      throw new TRPCError({
+        code: "FORBIDDEN",
+        message: "A second workspace member must independently approve the creative and its cleared rights",
+      });
+    }
     const result = await getDb().update(creatives).set({
       status: input.status,
       rightsStatus: input.rightsStatus,
+      reviewedBy: ctx.user.id,
+      reviewedAt: new Date(),
       clarityScore: input.clarityScore,
       evidenceScore: input.evidenceScore,
       distinctivenessScore: input.distinctivenessScore,

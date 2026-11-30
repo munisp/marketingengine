@@ -1,4 +1,5 @@
-import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import {
@@ -6,6 +7,7 @@ import {
   customerHandoffs,
   marketProfiles,
   offlineSales,
+  offlineSyncReceipts,
   paymentSettlements,
 } from "@db/pg-schema";
 import {
@@ -313,6 +315,95 @@ export const launchpadRouter = createRouter({
     await reconcileMarketProfile(profile);
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "launchpad.sale_recorded", entityType: "offline_sale", entityId: result.id, metadata: { reused: result.reused, source: "manual", currency: profile.currency } });
     return result;
+  }),
+
+  offlineReceipts: publicQuery.input(profileInput).query(async ({ ctx, input }) => {
+    await assertWorkspaceRead(ctx, input.workspaceId);
+    await requireMarketProfile(input.workspaceId, input.profileId);
+    return getDb().select().from(offlineSyncReceipts).where(and(
+      eq(offlineSyncReceipts.workspaceId, input.workspaceId),
+      eq(offlineSyncReceipts.marketProfileId, input.profileId),
+    )).orderBy(desc(offlineSyncReceipts.createdAt), desc(offlineSyncReceipts.id)).limit(50);
+  }),
+
+  syncOfflineSale: authedQuery.input(profileInput.extend({
+    clientDraftId: z.string().uuid(),
+    saleReference: z.string().trim().min(1).max(120),
+    saleDate: calendarDate,
+    amount: z.string().trim().max(40),
+    paymentMethod: z.enum(paymentMethods),
+    paymentReference: z.string().trim().max(160).optional().or(z.literal("")),
+    customerReference: z.string().trim().max(120).optional().or(z.literal("")),
+    campaignId: z.number().int().positive().nullable().default(null),
+    description: z.string().trim().max(500).default(""),
+  })).mutation(async ({ ctx, input }) => {
+    await assertWorkspaceWrite(ctx, input.workspaceId);
+    const db = getDb();
+    await db.execute(sql`SELECT pg_advisory_xact_lock(${input.workspaceId}, hashtext(${input.clientDraftId}))`);
+    const payloadHash = createHash("sha256").update(JSON.stringify({
+      profileId: input.profileId,
+      saleReference: input.saleReference,
+      saleDate: input.saleDate,
+      amount: input.amount,
+      paymentMethod: input.paymentMethod,
+      paymentReference: input.paymentReference || null,
+      customerReference: input.customerReference || "not_recorded",
+      campaignId: input.campaignId,
+      description: input.description,
+    })).digest("hex");
+    const prior = await db.query.offlineSyncReceipts.findFirst({ where: and(
+      eq(offlineSyncReceipts.workspaceId, input.workspaceId),
+      eq(offlineSyncReceipts.clientDraftId, input.clientDraftId),
+    ) });
+    if (prior) {
+      if (prior.payloadHash !== payloadHash || prior.marketProfileId !== input.profileId) {
+        await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "launchpad.offline_sync_rejected", entityType: "offline_sync_receipt", entityId: prior.id, metadata: { reason: "client_draft_payload_changed", originalPayloadHash: prior.payloadHash, attemptedPayloadHash: payloadHash } });
+        return { outcome: "conflict" as const, saleId: null, receiptId: prior.id, detail: "This device draft ID was already used for different content. Keep the draft unresolved and assign a new draft ID after human review." };
+      }
+      return { outcome: prior.outcome, saleId: prior.saleId, receiptId: prior.id, detail: prior.detail };
+    }
+    const profile = await requireMarketProfile(input.workspaceId, input.profileId);
+    const market = getMarketBlueprint(profile.countryCode)!;
+    if (!market.paymentMethods.includes(input.paymentMethod)) throw new TRPCError({ code: "BAD_REQUEST", message: `${input.paymentMethod} is not configured for ${market.name}` });
+    if (input.paymentMethod === "cash" && input.paymentReference) throw new TRPCError({ code: "BAD_REQUEST", message: "Cash sales must not have a payment reference" });
+    let amountMinor: number;
+    try { amountMinor = amountToMinor(input.amount); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Invalid sale amount" }); }
+    const saleInput = {
+      saleReference: input.saleReference,
+      saleDate: input.saleDate,
+      amountMinor,
+      currency: profile.currency,
+      paymentMethod: input.paymentMethod,
+      paymentReference: input.paymentReference || null,
+      customerReference: input.customerReference || "not_recorded",
+      campaignId: input.campaignId,
+      description: input.description,
+    };
+    let result: { id: number; reused: boolean } | null = null;
+    let conflict: string | null = null;
+    try {
+      result = await insertLaunchpadSale(profile, saleInput, "manual");
+    } catch (error) {
+      if (error instanceof TRPCError && error.code === "CONFLICT") conflict = error.message.slice(0, 500);
+      else throw error;
+    }
+    const outcome = conflict ? "conflict" as const : result!.reused ? "reused" as const : "synced" as const;
+    const detail = conflict ?? (result!.reused
+      ? "The identical server sale already existed; the offline retry did not create a duplicate."
+      : "The device draft was synchronized to the server sales ledger.");
+    const [receipt] = await db.insert(offlineSyncReceipts).values({
+      workspaceId: input.workspaceId,
+      marketProfileId: input.profileId,
+      clientDraftId: input.clientDraftId,
+      payloadHash,
+      saleId: result?.id ?? null,
+      outcome,
+      detail,
+      createdBy: ctx.user!.id,
+    }).returning();
+    if (result) await reconcileMarketProfile(profile);
+    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: conflict ? "launchpad.offline_sync_rejected" : "launchpad.offline_sale_synchronized", entityType: "offline_sync_receipt", entityId: receipt.id, metadata: { outcome, payloadHash, saleId: result?.id ?? null, serverPersisted: Boolean(result) } });
+    return { outcome, saleId: result?.id ?? null, receiptId: receipt.id, detail };
   }),
 
   importSales: authedQuery.input(profileInput.extend({ csv: z.string().min(1).max(5_000_000) })).mutation(async ({ ctx, input }) => {

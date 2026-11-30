@@ -39,6 +39,14 @@ Kimi model IDs are discovered at runtime. The AI SDK calls the gateway from the 
 
 No automatic retry is applied to billed or side-effecting AI calls. Prompt content and authorization material are redacted from operational logs.
 
+## Tenant credentials, OAuth, and signed webhooks
+
+- Tenant access tokens, refresh tokens, API keys, app secrets, and webhook secrets are accepted only through server-side authenticated actions and stored as AES-256-GCM envelopes with random 96-bit IVs, authentication tags, and tenant/connection-bound additional authenticated data. `TENANT_CREDENTIAL_KEY` must encode exactly 32 bytes and stays outside the database/repository. Plaintext size is bounded, responses return metadata rather than secrets, and exports redact credential-like columns.
+- This release supports one active decryption key/version, not a transparent multi-version keyring. Rotating `TENANT_CREDENTIAL_KEY_VERSION` without re-encrypting existing envelopes makes those credentials unavailable. Back up and restore the active key deliberately; do not log or place it in `VITE_` configuration.
+- OAuth state is unguessable, expiring, single-use, and bound to tenant/connection/callback context. Google uses PKCE. Callback codes and provider tokens never become audit metadata or frontend state. Meta/Google client secrets remain server-only.
+- Public Resend and WhatsApp routes verify signatures over the unmodified raw body before accepting events, apply a 256 KiB body limit, resolve tenant/connection/delivery claims through restricted database functions, and deduplicate external event IDs. Resend verification includes its signed timestamp window; WhatsApp verification uses HMAC-SHA256. The WhatsApp verification token protects only the challenge, not event payloads.
+- Public lead forms require strict validation, bounded payloads, rate/abuse controls, and keyed contact pseudonyms. Submission does not expose tenant data or infer blanket marketing consent. Signed provider status/reply events do not prove a customer, sale, revenue, or new marketing permission.
+
 ## Files and creative rights
 
 Store creative objects in object storage, not the repository, database blobs, or `localStorage`. Persist object keys rather than expiring URLs. File records enforce workspace and owner checks and a 25 MB limit. Approved/published creative states require rights clearance.
@@ -53,8 +61,8 @@ Sedona accepts only country/region aggregates and administrative polygons. Rejec
 - Stable customer and enquiry references are internal pseudonymous identifiers, not permission to collect sensitive identity data. Store only the minimum evidence needed for qualification and reconciliation; do not place sensitive customer notes in statements, feedback, or audit metadata.
 - Accepted agreement terms and issued statement lines are immutable at database level. Adjustments are positive, deduplicated evidence records that trigger recalculation; operators must not rewrite financial history through direct SQL.
 - Success-fee calculations are deterministic application code, not AI output. Disputes exclude assessments from new statements until resolved. Statement status and audit history must be retained under the tenant's legal, tax, retention, and access policies.
-- Conversion feedback requires a privacy review and verified eligible assessment. Payloads are SHA-256-identified without raw customer references. Current rows are always `blocked`, `externalCallMade=false`, and `providerAccepted=false`; no network request occurs. Any future provider adapter requires a new consent, data-minimization, egress, idempotency, retention, and live-response review.
-- Experiment evidence supports only its declared design and period. Controlled-design confirmation and minimum sample constraints prevent an under-sampled or uncontrolled comparison from becoming a completed causal claim.
+- Conversion feedback requires a privacy review and verified eligible assessment. Payloads are SHA-256-identified without raw customer references in local evidence. Missing configuration or an unaccepted adapter remains blocked with no external call. A configured provider delivery is deliberate, deduplicated, and records actual request-boundary evidence; provider event acceptance does not verify attribution, delivery, a sale, or incrementality and is never automatically retried after an ambiguous response.
+- Experiment evidence supports only its declared design and period. Controlled-design confirmation and minimum sample constraints prevent an under-sampled or uncontrolled comparison from becoming a completed causal claim. Subject/event evidence uses server-side keyed hashes and pseudonymous references; raw subject identifiers do not belong in assignment evidence, audit payloads, browser storage, or logs.
 
 ## Advanced SEO and crawler boundary
 
@@ -64,6 +72,29 @@ Sedona accepts only country/region aggregates and administrative polygons. Rejec
 - All seven advanced SEO tables enable and force RLS with composite tenant relationships. Due jobs are claimed transactionally and each audit re-enters its tenant transaction. Provider errors are credential-safe and deliberately not auto-retried.
 - Imported logs, backlinks, reviews, and AI answers are untrusted evidence. Enforce line/row/byte bounds and remove cookies, authorization values, personal data, and sensitive query content before import. `externalCallMade=false` and source references distinguish imports from live provider observations.
 - CMS publication requires an independent reviewer and approved project. Submitted/published/verified states have database evidence constraints; verified deployments require live-page evidence. URL Inspection stores provider evidence only and never becomes generic indexing acceptance. Review responses remain local drafts/manual-posting preparation.
+
+## Scheduled reports and delivery evidence
+
+- All three reporting tables enable and force tenant RLS. Composite keys bind report output to the tenant/job/run and deliveries to the tenant/report/recipient. Workspace readers can list metadata, but only a ready report with matching storage evidence can mint a download URL. Public-demo and read-only roles cannot mutate schedules or preferences.
+- Report content can contain commercially sensitive spend, revenue, CRM-count, and fee aggregates. Generate it only inside the tenant transaction, keep bytes in server-side object storage, and persist only the object key, checksum, size, source summary, and evidence. Never place report bytes or persistent signed URLs in PostgreSQL, source control, browser storage, notification text, or audit payloads.
+- Ready state requires independent metadata and byte read-back with the generated size and SHA-256. Database triggers protect ready output and terminal delivery evidence from modification and direct deletion. The audited workspace lifecycle preserves report/evidence objects and their database records during eligible-record purge; legal holds block purge, and retained evidence is not described as complete erasure.
+- Per-user preferences authorize only the selected notification channels; they are not proof of delivery. In-app `recorded` means the workspace notification persisted without an external request. Resend `accepted` requires external-call evidence and a provider ID but still does not establish inbox delivery, opening, or clicking. Do not automatically retry a send after an ambiguous response.
+- Object-storage and Resend credentials remain server-side. Download URLs are minted only on authenticated request and are never persisted. Notification failures must not destroy or relabel verified report evidence.
+
+## Jev evaluation evidence
+
+- All five evaluation tables enable and force tenant RLS, and every decision/dataset/run/result/outcome relationship is tenant-composite. Workspace readers can inspect evidence; only writers can define datasets, add reviewed cases, score versions, or link outcomes. Only workspace administrators can archive datasets.
+- Evaluation labels come from persisted human accepted/overridden dispositions, never a proposed model conclusion. Cases, scored runs, per-case results, and outcome snapshots reject update and deletion at the database boundary. New evidence requires a new dataset version or evaluation run.
+- Exact option-order evidence prevents unrecorded historical orderings from being presented as controlled comparisons. Model/order pairs also require matching tenant, state hash, use case, question-set version, and confidence threshold. Scoring existing records makes no provider request and cannot execute a recommended route.
+- Outcome links expose only actual same-tenant CRM/revenue records to authorized workspace users. Manual links require a limitation note and remain observational; do not convert them into causal attribution, marketing consent, automatic CRM mutations, or cross-currency revenue totals. Retention/offboarding must reconcile these immutable records through an audited workflow.
+
+## Offline drafts and workspace lifecycle
+
+- Offline sale drafts are browser-local, workspace/profile-namespaced, bounded, and visibly unsynced. They are not server persistence, backup, financial evidence, or report input. Never store provider credentials, sensitive customer notes, report bytes, media, or persistent signed URLs in that browser outbox.
+- Offline synchronization requires an authenticated active-workspace writer and an explicit user action. A SHA-256 payload hash binds each client draft ID, a tenant/draft transaction advisory lock serializes retries, and identical retries return immutable receipts. Changed payload IDs and ledger conflicts never overwrite existing financial facts; corrections receive a new draft ID. Receipt updates/deletes are rejected by database triggers and no provider request occurs.
+- Workspace exports execute under tenant RLS, redact credential-like columns, stop above row/byte limits instead of truncating, and store bytes only in server-side object storage. Export/download actions are audited. Signed URLs are short-lived, issued only on explicit authenticated request, and never persisted.
+- Requesting closure immediately blocks ordinary writes. Messaging/social dispatch and read-back independently require an active workspace. Offboarding and purge require separate second-person owner/admin approval; offboarding revokes credentials/tokens and disables queued work without pretending external provider resources were deleted.
+- Legal hold blocks purge. Eligible objects are deduplicated and deleted before tenant-bound database deletion, while report/evidence objects and financial/reporting/evaluation/synchronization/audit/dependency records remain preserved. The result exposes actual blocked and retained tables. Never bypass immutable triggers, describe retention hold as complete erasure, or automatically repeat an ambiguous side-effecting provider call while reconciling partial object deletion.
 
 ## Network and runtime
 

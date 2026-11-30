@@ -22,7 +22,8 @@ This repository is an implementation candidate, not a claim that every external 
 - Post-to-video with Kimi storyboards, rights approval, configured Kie/ElevenLabs/fal/Tesseract runs, real task IDs, status refresh, and object-key media outputs.
 - Permissioned engager imports, restricted Apollo enrichment, suppression controls, second-person outbound approval, and idempotent Resend sending.
 - Configured Meta insights and Google Ads search-term reads plus approval-gated Meta/Google campaign mutations with accurate external-call provenance.
-- TypeSafe/Jev decision gateway with tenant shadow/advisory policies, seven bounded routing workflows, human accept/override review, idempotency, compact-state hashes, model/token/latency/cost provenance, and no direct downstream execution.
+- TypeSafe/Jev decision gateway with tenant shadow/advisory policies, seven bounded routing workflows, human accept/override review, idempotency, compact-state hashes, exact choice-option-order evidence, model/token/latency/cost provenance, and no direct downstream execution.
+- Versioned Jev evaluation datasets built from human-reviewed decisions, immutable per-case results, ten-bin calibration, Brier/log-loss scoring, paired model and exact reversed-option regression, override/route-flip/confidence-drift measures, and manually linked tenant CRM/revenue outcome snapshots. Evaluation generation makes no provider call; linked outcomes do not prove causality or incrementality.
 - Deterministic suppression checks, local-service eligibility and rate-card quotes; Jev never sends outreach, publishes content, clears rights, approves proposals, calculates ROI, or mutates ad platforms.
 - Catalog-driven `/launchpad` with ten guided business-category playbooks each for Nigeria and Portugal, including a detailed Portuguese premium/executive transport playbook.
 - Activated country/category workspaces with persistent setup checklists, NGN or EUR minor-unit ledgers, manual completed-sale entry, sales and settlement CSV imports, exact-reference reconciliation, and separate gross/campaign-linked/net/fee/pending/exception measures.
@@ -31,8 +32,18 @@ This repository is an implementation candidate, not a claim that every external 
 - Permission-based mailing-list growth through customers, genuine enquirers, events, partnerships, referrals, and useful sign-up offers; buying, renting, scraping, harvesting, and exchanging lists are expressly prohibited.
 - Locally prepared, user-reviewed WhatsApp deep links and click records only—no automatic message, delivery, read, booking, or customer claim. Lite mode reduces returned rows and visual content without changing full-period totals.
 - `/revenue` implements the no-upfront-fee commercial model: immutable accepted agreement versions, eligible-channel and attribution-window rules, new/existing/repeat-customer evidence, readiness and unit-economics gates, enquiry-to-sale-to-settlement assessment, deterministic minor-unit success fees, refund/chargeback/tax/pass-through adjustments, disputes, immutable statements and credit lines, and line-level invoice explanations.
-- Conversion feedback is privacy-reviewed, payload-hashed, and deduplicated but deliberately `blocked`: this release makes no provider request and never sets external-call or provider-acceptance evidence. Controlled experiment records distinguish contractual attribution from incrementality and return `insufficient_data` when the declared design or sample is inadequate.
+- Acquisition and CRM with origin-bound public forms, abuse-controlled touchpoints, lead assignment/stages/activities/recycling, revenue-enquiry links, and privacy-reviewed HubSpot synchronization. Provider contact acceptance is not engagement, a sale, or marketing permission.
+- Approved Meta/Google creative and campaign deployment with immutable creative snapshots/hashes, second-person review, provider-resource evidence, read-back verification, and one-attempt execution boundaries.
+- Revenue closure with normalized Stripe sales/settlements, immutable statement collections, Resend statement delivery, Stripe Checkout links, and explicit paid-state evidence. Checkout creation and email acceptance are not payment or inbox delivery.
+- Conversion feedback is privacy-reviewed, payload-hashed, and deduplicated. Unconfigured providers remain blocked with no request; tenant-owned Google Ads and Meta adapters record actual acceptance evidence without claiming attribution verification or incrementality. Controlled experiments include immutable pseudonymous assignments/exposures and return `insufficient_data` when the declared design or sample is inadequate.
+- Permissioned email/WhatsApp lists, imports, segments, templates, campaigns, lifecycle sequences, independent approval, suppression, signed webhooks, and separate provider acceptance/delivery/reply evidence.
+- Facebook Page draft/schedule/publish/read-back workflows and bounded comment synchronization. Provider post/comment evidence never becomes automatic engagement, consent, lead, customer, or revenue evidence.
+- Final-video object-key artifacts with checksum/size/duration/read-back constraints and no completed status without verified stored evidence.
+- English/European Portuguese browser-local interface localization with locale-aware formatting and English fallback for unknown specialist/provider content.
+- Device-local offline sales drafts with bounded storage, explicit idempotent synchronization, SHA-256 payload identity, advisory-lock retry serialization, immutable receipts, and conflict preservation. Unsynced drafts are not server data or report inputs.
+- Audited workspace export, retention/legal hold, immediate closure write blocking, second-person offboarding/purge, credential/token/schedule shutdown, eligible object cleanup, and preserved financial/reporting/evaluation evidence. Retained evidence is not complete erasure.
 - Dashboard builder, saved structured queries, tokenized embeds, scheduled internal jobs, and scoped API tokens.
+- Scheduled performance and revenue-evidence reports with bounded source aggregation, current/stale/no-source freshness, Markdown object storage, independent metadata/byte read-back, per-user notification preferences, separate in-app/Resend delivery evidence, and authenticated short-lived downloads. Report bytes and persistent signed URLs are never stored in PostgreSQL or source control.
 - Go TigerBeetle/Mojaloop ledger bridge, Rust DataFusion/Parquet query service, and Python Temporal/Flink/Spark/Ray/Sedona workers.
 - PostgreSQL migrations with forced RLS, composite tenant foreign keys, coarse-geo restrictions, and allocator-only Kubecost quarantine.
 - PostgreSQL/Drizzle as the only application control plane, with transaction-scoped tenant, actor, and allocator context in every environment.
@@ -111,7 +122,7 @@ Responsibilities and fact contracts are detailed in [Architecture](docs/ARCHITEC
 | `src/` | React product interface and PWA |
 | `api/` | Hono/tRPC application, analytics, ingestion, identity, approvals, storage |
 | `contracts/` | Shared connector, workflow, warehouse, and CSV contracts |
-| `db/` | The 52-table PostgreSQL/Drizzle application schema |
+| `db/` | The 95-table PostgreSQL/Drizzle application schema |
 | `deploy/postgres/` | PostgreSQL migrations, RLS, identity functions, and runtime grants |
 | `deploy/events/` | Versioned Kafka JSON Schema |
 | `deploy/clickhouse/` | Analytical tables |
@@ -157,17 +168,16 @@ pytest
 
 Current local results:
 
-- 111 application tests pass across 14 files, including 39 PostgreSQL application integration tests, 11 advanced SEO contract/provider tests, and five schema/CRUD/RLS adapter tests. The advanced tests cover bounded crawling, SSRF rejection, structured-data limits, rendering/log evidence, content decay, keyword grouping, tenant isolation, scheduling, review responses, and blocked CMS configuration without external requests.
-- 13 Python analytics/workflow tests pass; Python source compilation and Temporal workflow/worker/schedule imports succeed.
-- Twelve PostgreSQL migrations apply; 76 database checks pass against 52 tables with RLS enabled and forced, including all seven advanced SEO tables and CMS review/verification constraints.
+- 160 application tests pass across 21 files, including 57 PostgreSQL application integration tests and five schema/CRUD/RLS adapter tests. Coverage includes acquisition/CRM, campaign and creative deployment, revenue closure and assurance, permissioned messaging, social publishing, scheduled reporting, Jev evaluation, offline synchronization, localization, and workspace lifecycle.
+- 21 Python analytics/workflow tests pass; Python source compilation and Temporal workflow/worker/schedule imports succeed.
+- Twenty-six PostgreSQL migrations apply; 162 database checks pass against 95 tables with RLS enabled and forced, including lifecycle approval/legal-hold constraints, immutable offline receipts, evaluation evidence, reporting output, provider-attempt boundaries, and cross-tenant isolation.
 - Go and Rust checks were not rerun in this environment because their local toolchains are unavailable. Repository CI still runs `go test -mod=readonly ./...` and `cargo test --locked`; committed lockfiles remain present.
-- Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles. The web and Temporal-worker manifests share the internal scheduler token reference and private application URL.
-- Advanced SEO production browser acceptance covers all six workspaces at 1440×1000 and 390×844 with zero console errors, no document-level horizontal overflow, contained mobile forms, 44px mobile tabs, expandable evidence, and read-only mutation controls. The live internal route returned 401 without a token and 200 with the configured test token, claiming no due jobs.
-- Earlier route-wide acceptance covers all 16 application/login routes at desktop and mobile widths, launchpad imports/reconciliation, guided growth, revenue assurance, and decision workflows. The seeded SEO ledger reconciles exactly to $1,929.60 warehouse revenue, $180 content cost, $1,749.60 net contribution, and 972.0% ROI in both the API and browser KPI cards; zero-cost ROI remains unavailable.
-- Application lint, TypeScript, and production build pass; the advanced SEO implementation is included in the lazy-loaded SEO production chunk.
-- The production dependency audit reports zero known vulnerabilities. The full audit reports 13 development-only transitive advisories (12 moderate, one high) in nested development tooling; no production dependency is affected.
+- Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles. The web and Temporal-worker manifests share the internal automation token reference and private application URL.
+- The final 16-route browser sweep passed at 1440×1000 and 390×844 with no horizontal overflow, unexpected console/page errors, failed same-origin requests, or asset failures. Messaging, social, creative, reporting, evaluation, experiment, acquisition, video, and settings views were exercised.
+- Offline browser acceptance covers device-only save/reload, explicit synchronization, immutable receipt refresh, changed-content conflict preservation, and the focused 390px outbox. Lifecycle acceptance covers retention/legal hold, export storage outcomes, same-person approval rejection, immediate write blocking, cancellation, and write restoration. Portuguese localization persists across reload and public-demo controls remain read-only.
+- Application lint, TypeScript, and production build pass. The production dependency audit reports zero known vulnerabilities.
 
-Heavy cluster execution, clean-runner CI, target-server PostgreSQL roles, real object storage, live Kimi/provider integrations, and real payment-provider/WhatsApp delivery require separate environment verification. Launchpad payment rows are imported evidence, not live provider synchronization; WhatsApp links are prepared locally, not sent by the platform. Commercial agreement text is operational product logic, not jurisdiction-specific legal or tax advice; each tenant must obtain appropriate review. No conversion-delivery provider is integrated in this release.
+Heavy cluster execution, clean-runner CI, target-server PostgreSQL roles, real object storage, live Kimi/provider integrations, and real payment/messaging/social delivery require separate environment verification. Launchpad CSV payment rows are imported evidence, not live provider synchronization; launchpad WhatsApp links are prepared locally, while the separate permissioned-messaging adapter requires signed provider evidence and live acceptance. Commercial agreement text is operational product logic, not jurisdiction-specific legal or tax advice; each tenant must obtain appropriate review. Google Ads/Meta conversion-feedback adapters are implemented and contract-tested locally, but no live provider acceptance is claimed.
 
 ## Production identity
 
@@ -177,11 +187,11 @@ For self-hosted SSO, build the browser bundle with `VITE_AUTH_MODE=keycloak` and
 
 ## Persistence boundary
 
-PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 52-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
+PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 95-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
 
 `api/queries/connection.ts` binds each public or authenticated tRPC call to a system or tenant transaction on one pooled connection. Tenant operations use parameterized transaction-local RLS context, nested onboarding uses savepoints, and failures roll back. System transactions do not bypass RLS; only narrowly scoped identity, onboarding, published-dashboard, and API-token discovery functions use `SECURITY DEFINER`. `deploy/postgres/runtime-grants.sql` grants the restricted runtime role its required table, sequence, and function access.
 
-Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Thirty-nine application integration tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, SEO/video/outbound governance, provider provenance, single-claim approval execution, all seven mocked TypeSafe decision workflows, pre-provider suppression, deterministic quotes, human overrides, decision idempotency, launchpad behavior, advanced SEO sites/schedules/evidence/decay/CMS boundaries, scheduler authentication, and the complete revenue-assurance workflow through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
+Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Fifty-seven application integration tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, provider governance, launchpad and revenue workflows, acquisition/CRM, messaging, social publishing, reporting, Jev evaluation, offline synchronization, and lifecycle behavior through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
 
 Each activated launchpad profile owns a separate currency-specific ledger. Nigerian profiles use NGN kobo and Portuguese profiles use EUR cents; no FX conversion occurs. Offline sales never write to the existing `revenueEvents` analytics facts, preventing silent currency mixing or double counting. Sales/settlement totals use the selected reporting period, while checklist and handoff counts are explicitly all-time. Draft advertising plans live in the tenant-owned profile's `growth_plans` JSON object under the same forced-RLS policy; core setup and namespaced external-account progress remain separate.
 
@@ -204,7 +214,9 @@ Creative files belong in object storage. The application persists object keys, n
 - Mailing-list setup requires a documented source and permission basis. Bought, rented, scraped, harvested, or exchanged lists are prohibited; a contact record, public address, or social follow does not prove consent or message delivery.
 - Revenue eligibility is contractual attribution, not proof of incrementality. Only collected, verified, eligible new-customer revenue under an accepted immutable agreement can be charged. Pending, mismatched, unconfirmed-cash, repeat, existing-customer, out-of-window, ineligible-channel, and disputed amounts are excluded from new statements.
 - Recording an adjustment does not alter issued statement lines. Recalculation and deliberate credit/charge issuance preserve the audit trail and prevent duplicate billing.
-- Preparing conversion feedback performs no provider call, stores no raw customer reference in the payload, and records `externalCallMade: false`, `providerAccepted: false`, and `status: "blocked"`. Deduplication prevents duplicate local preparation; it does not imply provider delivery.
+- Preparing conversion feedback stores no raw customer reference in the local payload hash and performs no provider call. Deliberate Google Ads/Meta delivery requires eligible verified evidence, tenant-owned encrypted credentials, source-preserved click IDs, and provider-specific inputs. Request acceptance is not attribution verification, ad-report inclusion, delivery, or incrementality; human reconciliation is not automated read-back.
+- Offline drafts remain only on the device until explicit synchronization succeeds. Identical retries reuse immutable receipts, changed draft IDs conflict rather than overwrite, and no payment provider is contacted.
+- Workspace export/offboarding/purge require their audited lifecycle states and approvals. Legal hold blocks purge, and preserved financial/reporting/evaluation/audit evidence means a retention hold is not complete erasure.
 - Experiment completion requires controlled-design confirmation and the persisted minimum sample. Otherwise the outcome is `insufficient_data`; a completed test is period/design-specific and never a guarantee.
 - Advanced SEO crawling, CMS acceptance, live-page verification, URL Inspection, and indexing acceptance are separate states. No generic indexing request is made; imported backlinks/reviews/AI answers and synthetic browser fixtures are not live provider evidence. Lab vitals, field vitals, AI crawler hits, AI citations, map-grid positions, and keyword clusters are not exchanged for one another or converted into ranking/traffic/revenue promises.
 - Unlabeled Kubecost allocations are quarantined, not discarded or guessed into a tenant.
@@ -220,8 +232,4 @@ Creative files belong in object storage. The application persists object keys, n
 
 ## Contributing
 
-Run all relevant checks before opening a pull request. Keep tenant authorization, second-person approval, idempotency, and cost-attribution tests with any change that touches those boundaries. Never include production secrets, creative assets, expiring object URLs, or generated cluster state in commits.
-
-## License
-
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Run all relevant checks before opening a pull request. Keep tenant authorization, second-person approval, idempotency, and cost-attribution tests with any change that touches those boundaries. Never include production se

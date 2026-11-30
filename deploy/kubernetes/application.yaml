@@ -54,11 +54,20 @@ spec:
                 name: marketing-provider-credentials
                 optional: true
           env:
+            - name: APP_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: marketing-control-plane
+                  key: app-secret
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
                   name: marketing-control-plane
                   key: database-url
+            - name: KIMI_AUTH_URL
+              value: "https://auth.kimi.com"
+            - name: KIMI_OPEN_URL
+              value: "https://open.kimi.com"
             - name: KEYCLOAK_ISSUER
               value: "https://identity.example.com/realms/marketing"
             - name: KEYCLOAK_AUDIENCE
@@ -87,6 +96,11 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: marketing-seo-scheduler
+                  key: token
+            - name: AUTOMATION_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: marketing-automation
                   key: token
           resources:
             requests:
@@ -334,10 +348,17 @@ spec:
               value: http://kubecost-cost-analyzer.kubecost.svc.cluster.local:9090
             - name: SEO_API_INTERNAL_URL
               value: http://marketing-web.marketing.svc.cluster.local:3000
+            - name: AUTOMATION_API_INTERNAL_URL
+              value: http://marketing-web.marketing.svc.cluster.local:3000
             - name: SEO_INTERNAL_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: marketing-seo-scheduler
+                  key: token
+            - name: AUTOMATION_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: marketing-automation
                   key: token
           resources:
             requests:

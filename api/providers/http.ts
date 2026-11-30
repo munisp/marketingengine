@@ -3,7 +3,9 @@ export class ProviderConfigurationError extends Error {
   readonly missing: string[];
 
   constructor(provider: string, missing: string[]) {
-    super(`${provider} is not configured. Required server-side settings: ${missing.join(", ")}. No external request was made.`);
+    super(
+      `${provider} is not configured. Required server-side settings: ${missing.join(", ")}. No external request was made.`
+    );
     this.name = "ProviderConfigurationError";
     this.provider = provider;
     this.missing = missing;
@@ -22,7 +24,10 @@ export class ProviderRequestError extends Error {
   }
 }
 
-export function providerEnv(provider: string, names: string[]): Record<string, string> {
+export function providerEnv(
+  provider: string,
+  names: string[]
+): Record<string, string> {
   const values: Record<string, string> = {};
   const missing: string[] = [];
   for (const name of names) {
@@ -37,43 +42,70 @@ export function providerEnv(provider: string, names: string[]): Record<string, s
 type ProviderRequest = {
   provider: string;
   url: string;
-  method?: "GET" | "POST" | "PATCH";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   headers?: Record<string, string>;
   body?: unknown;
   timeoutMs?: number;
   maxBytes?: number;
+  onExternalCall?: () => void;
+};
+
+export type ProviderFormRequest = Omit<ProviderRequest, "body"> & {
+  form: Record<string, string>;
 };
 
 /** One deliberate request only. Billed and side-effecting calls are never retried here. */
-export async function requestProviderJson<T>(request: ProviderRequest): Promise<T> {
+export async function requestProviderJson<T>(
+  request: ProviderRequest
+): Promise<T> {
   let response: Response;
   try {
+    request.onExternalCall?.();
     response = await fetch(request.url, {
       method: request.method ?? "GET",
       headers: {
         accept: "application/json",
-        ...(request.body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(request.body !== undefined
+          ? { "content-type": "application/json" }
+          : {}),
         ...request.headers,
       },
-      body: request.body === undefined ? undefined : JSON.stringify(request.body),
+      body:
+        request.body === undefined ? undefined : JSON.stringify(request.body),
       signal: AbortSignal.timeout(request.timeoutMs ?? 30_000),
       redirect: "error",
     });
   } catch {
-    throw new ProviderRequestError(request.provider, null, `${request.provider} could not be reached or timed out. The request was not automatically repeated.`);
+    throw new ProviderRequestError(
+      request.provider,
+      null,
+      `${request.provider} could not be reached or timed out. The request was not automatically repeated.`
+    );
   }
   const text = await response.text();
   if (text.length > (request.maxBytes ?? 20_000_000)) {
-    throw new ProviderRequestError(request.provider, response.status, `${request.provider} returned an oversized response. No data was persisted.`);
+    throw new ProviderRequestError(
+      request.provider,
+      response.status,
+      `${request.provider} returned an oversized response. No data was persisted.`
+    );
   }
   if (!response.ok) {
-    throw new ProviderRequestError(request.provider, response.status, `${request.provider} rejected the request with HTTP ${response.status}. Check provider permissions and configuration before retrying deliberately.`);
+    throw new ProviderRequestError(
+      request.provider,
+      response.status,
+      `${request.provider} rejected the request with HTTP ${response.status}. Check provider permissions and configuration before retrying deliberately.`
+    );
   }
   if (!text) return {} as T;
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new ProviderRequestError(request.provider, response.status, `${request.provider} returned an invalid JSON response.`);
+    throw new ProviderRequestError(
+      request.provider,
+      response.status,
+      `${request.provider} returned an invalid JSON response.`
+    );
   }
 }
 
@@ -81,7 +113,58 @@ export function externalId(value: unknown): string | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
   for (const key of ["id", "request_id", "taskId", "task_id", "requestId"]) {
-    if (typeof record[key] === "string" || typeof record[key] === "number") return String(record[key]);
+    if (typeof record[key] === "string" || typeof record[key] === "number")
+      return String(record[key]);
   }
   return null;
+}
+
+/** Form-encoded OAuth/provider request. It performs one attempt and never logs form values. */
+export async function requestProviderForm<T>(
+  request: ProviderFormRequest
+): Promise<T> {
+  let response: Response;
+  try {
+    request.onExternalCall?.();
+    response = await fetch(request.url, {
+      method: request.method ?? "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/x-www-form-urlencoded",
+        ...request.headers,
+      },
+      body: new URLSearchParams(request.form),
+      signal: AbortSignal.timeout(request.timeoutMs ?? 30_000),
+      redirect: "error",
+    });
+  } catch {
+    throw new ProviderRequestError(
+      request.provider,
+      null,
+      `${request.provider} could not be reached or timed out. The request was not automatically repeated.`
+    );
+  }
+  const text = await response.text();
+  if (text.length > (request.maxBytes ?? 1_000_000))
+    throw new ProviderRequestError(
+      request.provider,
+      response.status,
+      `${request.provider} returned an oversized response.`
+    );
+  if (!response.ok)
+    throw new ProviderRequestError(
+      request.provider,
+      response.status,
+      `${request.provider} rejected the request with HTTP ${response.status}. Check authorization and permissions before starting a new deliberate attempt.`
+    );
+  if (!text) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ProviderRequestError(
+      request.provider,
+      response.status,
+      `${request.provider} returned an invalid JSON response.`
+    );
+  }
 }

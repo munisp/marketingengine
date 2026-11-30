@@ -14,6 +14,14 @@ import { decisionRouter } from "./decision-router";
 import { launchpadRouter } from "./launchpad-router";
 import { revenueRouter } from "./revenue-router";
 import { advancedSeoRouter } from "./advanced-seo-router";
+import { connectivityRouter } from "./connectivity-router";
+import { acquisitionRouter } from "./acquisition-router";
+import { revenueClosureRouter } from "./revenue-closure-router";
+import { messagingRouter } from "./messaging-router";
+import { socialRouter } from "./social-router";
+import { reportingRouter } from "./reporting-router";
+import { evaluationRouter } from "./evaluation-router";
+import { lifecycleRouter } from "./lifecycle-router";
 import { createRouter, publicQuery } from "./middleware";
 
 export const appRouter = createRouter({
@@ -34,6 +42,14 @@ export const appRouter = createRouter({
   launchpad: launchpadRouter,
   revenue: revenueRouter,
   seoAdvanced: advancedSeoRouter,
+  connectivity: connectivityRouter,
+  acquisition: acquisitionRouter,
+  revenueClosure: revenueClosureRouter,
+  messaging: messagingRouter,
+  social: socialRouter,
+  reporting: reportingRouter,
+  evaluation: evaluationRouter,
+  lifecycle: lifecycleRouter,
 });
 
 export type AppRouter = typeof appRouter;

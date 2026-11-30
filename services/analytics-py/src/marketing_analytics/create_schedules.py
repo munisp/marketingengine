@@ -15,7 +15,7 @@ from temporalio.client import (
     ScheduleSpec,
 )
 
-from .temporal_workflows import KubecostAllocationWorkflow, KubecostWorkflowInput, SeoScheduledAuditsWorkflow
+from .temporal_workflows import GeneralScheduledAutomationsWorkflow, KubecostAllocationWorkflow, KubecostWorkflowInput, PermissionedMessagingDispatchWorkflow, SeoScheduledAuditsWorkflow, SocialPublishingDispatchWorkflow
 
 
 async def run() -> None:
@@ -55,6 +55,51 @@ async def run() -> None:
         ),
     )
     await client.create_schedule("marketing-seo-audits-hourly", seo_schedule)
+    automation_schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            GeneralScheduledAutomationsWorkflow.run,
+            id="general-scheduled-automations",
+            task_queue=task_queue,
+            execution_timeout=timedelta(minutes=10),
+        ),
+        spec=ScheduleSpec(cron_expressions=["*/5 * * * *"], time_zone_name="UTC"),
+        policy=SchedulePolicy(
+            overlap=ScheduleOverlapPolicy.SKIP,
+            catchup_window=timedelta(minutes=15),
+            pause_on_failure=False,
+        ),
+    )
+    await client.create_schedule("marketing-general-automations-five-minute", automation_schedule)
+    messaging_schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            PermissionedMessagingDispatchWorkflow.run,
+            id="permissioned-messaging-dispatch",
+            task_queue=task_queue,
+            execution_timeout=timedelta(minutes=10),
+        ),
+        spec=ScheduleSpec(cron_expressions=["* * * * *"], time_zone_name="UTC"),
+        policy=SchedulePolicy(
+            overlap=ScheduleOverlapPolicy.SKIP,
+            catchup_window=timedelta(minutes=2),
+            pause_on_failure=False,
+        ),
+    )
+    await client.create_schedule("marketing-permissioned-messaging-every-minute", messaging_schedule)
+    social_schedule = Schedule(
+        action=ScheduleActionStartWorkflow(
+            SocialPublishingDispatchWorkflow.run,
+            id="social-publishing-dispatch",
+            task_queue=task_queue,
+            execution_timeout=timedelta(minutes=10),
+        ),
+        spec=ScheduleSpec(cron_expressions=["* * * * *"], time_zone_name="UTC"),
+        policy=SchedulePolicy(
+            overlap=ScheduleOverlapPolicy.SKIP,
+            catchup_window=timedelta(minutes=2),
+            pause_on_failure=False,
+        ),
+    )
+    await client.create_schedule("marketing-social-publishing-every-minute", social_schedule)
 
 
 if __name__ == "__main__":
