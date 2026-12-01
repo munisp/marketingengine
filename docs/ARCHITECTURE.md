@@ -14,7 +14,7 @@ This avoids three common failure modes: treating ad-platform-reported revenue as
 - Hono and tRPC expose validated application APIs; REST is used for ingestion, health, OAuth, and non-tRPC callers.
 - PostgreSQL/Drizzle is the only application control-plane database in hosted and self-hosted environments. `DATABASE_URL` values that are not PostgreSQL are rejected deliberately.
 - Every tRPC procedure runs inside a system or tenant transaction on one pooled connection. `AsyncLocalStorage` binds queries to that transaction; nested onboarding work uses savepoints so uncommitted workspace rows remain visible and outer identity context is restored.
-- Tenant transactions set `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters. System transactions do not bypass RLS; narrowly scoped `SECURITY DEFINER` functions handle identity, onboarding, published-dashboard discovery, and API-token discovery only.
+- Tenant transactions set `app.workspace_id`, `app.user_id`, and `app.cost_allocator` with bound parameters. System transactions do not bypass RLS; narrowly scoped `SECURITY DEFINER` functions handle identity, onboarding, published-dashboard discovery, API-token discovery, hash-only Postiz webhook-token routing, and bounded social-scheduler identifier discovery only.
 - Keycloak provides self-hosted OIDC. Hosted preview authentication uses Kimi OAuth.
 - APISIX terminates external traffic, verifies OIDC, rate-limits requests, and replaces tenant headers from verified claims. open-appsec protects the gateway.
 - Dapr supplies scoped Kafka pub/sub and Redis state components. Direct service clients remain where deterministic ledger and event semantics require them.
@@ -27,6 +27,15 @@ This avoids three common failure modes: treating ad-platform-reported revenue as
 - Meta insights and Google Ads search-term tools make one configured read and persist `externalCallMade` plus provider request provenance. Media, enrichment, outbound, and write tools route to their dedicated modules instead of bypassing governance.
 - Approval execution claims a proposal once, rechecks brand/spend-cap rules, requires matching connection write access and provider-specific write enablement, and updates the local campaign only after provider acceptance. Validate-only proposals never call a provider.
 - Provider helpers use bounded responses, timeouts, no redirects, credential-safe errors, and no automatic retry of billed or side-effecting calls. Missing configuration is `blocked`; a rejected attempted request is `failed`; neither is reported as success.
+
+### Social publishing and Postiz
+
+- `/social` keeps direct Facebook Page publishing and Postiz scheduling in the same local draft → independent approval → deliberate dispatch → reconciliation ledger. Postiz credentials are tenant-owned AES-256-GCM envelopes. Cloud is pinned to `https://api.postiz.com/public/v1`; self-hosted HTTPS roots must end in `/public/v1`, and provider authentication uses the direct `Authorization` header. Saving a credential does not test or connect it.
+- Postiz integration and settings reads discover actual channels and their schemas rather than a fixed network list. `postiz_channels` stores tenant-composite channel metadata and bounded provider rules. Caller `__type` values are discarded; the discovered identifier is added only when the governed schedule payload is constructed.
+- Approved rights-cleared creative media is read from workspace-owned object storage and uploaded through one bounded multipart request with `adjust=false`. Scheduling makes exactly one deliberate `POST /posts` attempt per local post, with no automatic retry. Validation failure before request entry is `blocked`; attempted failure is `failed`; repeated dispatch of `scheduled` or `published` work is idempotent.
+- Migration `0028_postiz_integration.sql` adds forced-RLS channel, callback-token, webhook-receipt, and social-metric tables plus lifecycle/evidence constraints on `social_posts`. Secret callback tokens are shown once and stored only as hashes. Public receipts are size-bounded JSON objects persisted idempotently through restricted hash-only token discovery; they are hints, not publication proof.
+- `scheduled` means Postiz accepted a future schedule and has no publication timestamp. A separate bounded post-list API read must match the external post/integration, return `PUBLISHED`, and supply a valid provider date before `published`, publication URL, verification, and reconciliation evidence are stored. Channel/post analytics retain provider labels, aggregation, ratio, and non-daily semantics in `social_metric_observations`; they do not write performance, spend, customer, revenue, or incrementality facts.
+- Versioned REST/MCP adds read-only `postiz_channels`, redacted `social_posts`, and `social_metrics` sections through `postiz.list_channels`, `social.list_posts`, and `social.list_metrics`. Jev and public agents receive no credential, upload, schedule, immediate-publish, token-rotation, deletion, or autonomous-execution capability.
 
 ### Advanced SEO evidence and deployment
 
@@ -191,7 +200,7 @@ TypeScript is used for the product shell and hosted application adapter. This do
 - TigerBeetle transfer IDs are deterministic.
 - Temporal activities separate external reads from idempotent persistence.
 - No automatic retry is applied to billed or side-effecting AI/provider calls.
-- Media, outbound, and TypeSafe decision runs use tenant-scoped idempotency keys; approval execution uses an atomic `approved → executing` claim before any provider mutation. Decision runs atomically claim a `running` row before the billed request, so sequential reuse and concurrent submission both avoid a second provider call.
+- Media, outbound, TypeSafe decision runs, and Postiz local posts use tenant-scoped idempotency keys; approval execution uses an atomic `approved → executing` claim before any provider mutation. Decision runs atomically claim a `running` row before the billed request, so sequential reuse and concurrent submission both avoid a second provider call. Postiz `scheduled`/`published` states and external IDs prevent repeat dispatch from submitting another provider post.
 - Stored files persist object keys, while short-lived download URLs are generated only on demand. Transient provider media URLs are downloaded and stored, never treated as permanent object keys.
 - Revenue enquiry references, adjustment references, statement references, and conversion-feedback keys are tenant/profile scoped and idempotent; changed details conflict rather than silently rewriting evidence. Statement deltas prevent duplicate billing while preserving immutable issued lines.
 

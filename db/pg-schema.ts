@@ -3084,6 +3084,7 @@ export const socialPosts = pgTable(
     workspaceId: tenantId(),
     connectionId: bigint("connection_id", { mode: "number" }).notNull(),
     creativeId: bigint("creative_id", { mode: "number" }),
+    postizChannelId: bigint("postiz_channel_id", { mode: "number" }),
     createdBy: userId("created_by"),
     approvedBy: optionalUserId("approved_by"),
     body: text("body").notNull(),
@@ -3091,7 +3092,7 @@ export const socialPosts = pgTable(
     contentHash: varchar("content_hash", { length: 64 }).notNull(),
     idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
     status: varchar("status", { length: 20 })
-      .$type<"waiting_review" | "approved" | "publishing" | "accepted" | "verified" | "blocked" | "failed" | "cancelled">()
+      .$type<"waiting_review" | "approved" | "publishing" | "accepted" | "verified" | "scheduled" | "published" | "blocked" | "failed" | "cancelled">()
       .notNull()
       .default("waiting_review"),
     scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
@@ -3099,6 +3100,9 @@ export const socialPosts = pgTable(
     externalCallMade: boolean("external_call_made").notNull().default(false),
     attemptCount: integer("attempt_count").notNull().default(0),
     providerEvidence: jsonb("provider_evidence").$type<Record<string, unknown>>(),
+    providerSettings: jsonb("provider_settings").$type<Record<string, unknown>>(),
+    publicationUrl: varchar("publication_url", { length: 2048 }),
+    lastReconciledAt: timestamp("last_reconciled_at", { withTimezone: true }),
     error: text("error"),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true }),
@@ -3117,6 +3121,7 @@ export const socialPosts = pgTable(
       .where(sql`${table.externalPostId} IS NOT NULL`),
     index("social_post_workspace_calendar").on(table.workspaceId, table.scheduledFor, table.createdAt),
     index("social_post_due").on(table.scheduledFor, table.id).where(sql`${table.status} = 'approved'`),
+    index("social_post_postiz_channel").on(table.workspaceId, table.postizChannelId, table.createdAt),
   ]
 );
 
@@ -3147,8 +3152,120 @@ export const socialInboxItems = pgTable(
   ]
 );
 
+export const postizChannels = pgTable(
+  "postiz_channels",
+  {
+    id: id(),
+    workspaceId: tenantId(),
+    connectionId: bigint("connection_id", { mode: "number" }).notNull(),
+    externalIntegrationId: varchar("external_integration_id", { length: 255 }).notNull(),
+    identifier: varchar("identifier", { length: 80 }).notNull(),
+    displayName: varchar("display_name", { length: 240 }).notNull(),
+    profile: varchar("profile", { length: 240 }),
+    disabled: boolean("disabled").notNull().default(false),
+    settings: jsonb("settings").$type<Record<string, unknown>>().notNull().default({}),
+    rules: jsonb("rules").$type<Record<string, unknown>>().notNull().default({}),
+    maxLength: integer("max_length"),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  table => [
+    uniqueIndex("postiz_channel_workspace_id").on(table.workspaceId, table.id),
+    uniqueIndex("postiz_channels_workspace_id_connection_id_external_integration_id_key").on(
+      table.workspaceId,
+      table.connectionId,
+      table.externalIntegrationId,
+    ),
+    index("postiz_channel_workspace_active").on(table.workspaceId, table.connectionId, table.disabled, table.identifier),
+  ],
+);
+
+export const postizWebhookTokens = pgTable(
+  "postiz_webhook_tokens",
+  {
+    id: id(),
+    workspaceId: tenantId(),
+    connectionId: bigint("connection_id", { mode: "number" }).notNull(),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+    tokenPrefix: varchar("token_prefix", { length: 16 }).notNull(),
+    createdBy: userId("created_by"),
+    lastReceivedAt: timestamp("last_received_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  table => [
+    uniqueIndex("postiz_webhook_token_workspace_id").on(table.workspaceId, table.id),
+    index("postiz_webhook_token_workspace").on(table.workspaceId, table.connectionId, table.revokedAt, table.createdAt),
+  ],
+);
+
+export const postizWebhookEvents = pgTable(
+  "postiz_webhook_events",
+  {
+    id: id(),
+    workspaceId: tenantId(),
+    connectionId: bigint("connection_id", { mode: "number" }).notNull(),
+    tokenId: bigint("token_id", { mode: "number" }).notNull(),
+    externalPostId: varchar("external_post_id", { length: 255 }),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    status: varchar("status", { length: 20 }).$type<"received" | "reconciled" | "ignored" | "failed">().notNull().default("received"),
+    error: varchar("error", { length: 1000 }),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
+  },
+  table => [
+    uniqueIndex("postiz_webhook_event_workspace_id").on(table.workspaceId, table.id),
+    uniqueIndex("postiz_webhook_events_workspace_id_connection_id_payload_hash_key").on(table.workspaceId, table.connectionId, table.payloadHash),
+    index("postiz_webhook_event_workspace_status").on(table.workspaceId, table.status, table.receivedAt, table.id),
+    index("postiz_webhook_event_external_post").on(table.workspaceId, table.connectionId, table.externalPostId),
+  ],
+);
+
+export const socialMetricObservations = pgTable(
+  "social_metric_observations",
+  {
+    id: id(),
+    workspaceId: tenantId(),
+    connectionId: bigint("connection_id", { mode: "number" }).notNull(),
+    channelId: bigint("channel_id", { mode: "number" }),
+    socialPostId: bigint("social_post_id", { mode: "number" }),
+    scopeType: varchar("scope_type", { length: 20 }).$type<"channel" | "post">().notNull(),
+    scopeId: varchar("scope_id", { length: 255 }).notNull(),
+    metricDate: date("metric_date", { mode: "string" }).notNull(),
+    metricKey: varchar("metric_key", { length: 240 }).notNull(),
+    metricValue: numeric("metric_value", { precision: 30, scale: 8 }).notNull(),
+    aggregation: varchar("aggregation", { length: 20 }).$type<"sum" | "average" | "latest">().notNull().default("sum"),
+    ratio: boolean("ratio").notNull().default(false),
+    notDaily: boolean("not_daily").notNull().default(false),
+    payloadHash: varchar("payload_hash", { length: 64 }).notNull(),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  table => [
+    uniqueIndex("social_metric_observation_workspace_id").on(table.workspaceId, table.id),
+    uniqueIndex("social_metric_observations_workspace_id_connection_id_scope_type_scope_id_metric_date_metric_key_key").on(
+      table.workspaceId,
+      table.connectionId,
+      table.scopeType,
+      table.scopeId,
+      table.metricDate,
+      table.metricKey,
+    ),
+    index("social_metric_workspace_date").on(table.workspaceId, table.metricDate, table.scopeType, table.scopeId),
+    index("social_metric_workspace_post").on(table.workspaceId, table.socialPostId, table.metricDate),
+  ],
+);
+
 export type SocialPost = typeof socialPosts.$inferSelect;
 export type SocialInboxItem = typeof socialInboxItems.$inferSelect;
+export type PostizChannel = typeof postizChannels.$inferSelect;
+export type PostizWebhookToken = typeof postizWebhookTokens.$inferSelect;
+export type PostizWebhookEvent = typeof postizWebhookEvents.$inferSelect;
+export type SocialMetricObservation = typeof socialMetricObservations.$inferSelect;
 
 
 export const evaluationDatasets = pgTable(

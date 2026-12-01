@@ -4,7 +4,7 @@ import { PUBLIC_API_VERSION, type PublicApiSection } from "@contracts/runtime-ca
 import { authenticateBearer } from "../token-auth";
 import { withPublicApiTransaction } from "../public-v1";
 
-const sections = ["capabilities", "connections", "syncs", "observations", "memory", "analytics"] as const;
+const sections = ["capabilities", "connections", "syncs", "observations", "memory", "analytics", "postiz_channels", "social_posts", "social_metrics"] as const;
 const params = z.object({ workspaceId: z.coerce.number().int().positive(), section: z.enum(sections) });
 
 export const publicV1Routes = new Hono();

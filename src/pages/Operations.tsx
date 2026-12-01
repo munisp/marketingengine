@@ -7,7 +7,7 @@ import { ActionButton, EmptyState, ErrorState, Field, LoadingState, Notice, Page
 import { dateLabel } from "@/lib/format";
 import { ReportingOperations } from "@/components/product/reporting-operations";
 
-type DirectProvider = "stripe" | "resend" | "whatsapp" | "shopify" | "hubspot" | "klaviyo" | "meta_page";
+type DirectProvider = "stripe" | "resend" | "whatsapp" | "shopify" | "hubspot" | "klaviyo" | "meta_page" | "postiz";
 type JobKind = "performance_snapshot" | "warehouse_sync" | "creative_review";
 
 export default function Operations() {
@@ -21,6 +21,7 @@ export default function Operations() {
   const [credential, setCredential] = useState("");
   const [credentialKind, setCredentialKind] = useState<"api_key" | "access_token">("api_key");
   const [shop, setShop] = useState("");
+  const [postizBaseUrl, setPostizBaseUrl] = useState("https://api.postiz.com/public/v1");
   const [fromEmail, setFromEmail] = useState("");
   const [inboundEmail, setInboundEmail] = useState("");
   const [webhookSecret, setWebhookSecret] = useState("");
@@ -55,6 +56,7 @@ export default function Operations() {
     if (!workspaceId) return;
     saveCredential.mutate({
       workspaceId, provider, accountName, externalAccountId: externalAccountId || undefined, credential, credentialKind, shop: shop || undefined,
+      postizBaseUrl: provider === "postiz" ? postizBaseUrl : undefined,
       fromEmail: provider === "resend" ? fromEmail : undefined,
       inboundEmail: provider === "resend" && inboundEmail ? inboundEmail : undefined,
       webhookSecret: provider === "resend" && webhookSecret ? webhookSecret : undefined,
@@ -90,10 +92,11 @@ export default function Operations() {
             <Panel>
               <div className="panel-heading"><div><span className="eyebrow">Tenant-owned secrets</span><h2>Add a direct credential</h2></div><KeyRound className="size-5 text-[var(--cyan)]" /></div>
               <form className="form-stack" onSubmit={submitCredential}>
-                <Field label="Provider"><select value={provider} onChange={(event) => { const value = event.target.value as DirectProvider; setProvider(value); setCredentialKind(["stripe", "resend", "klaviyo"].includes(value) ? "api_key" : "access_token"); }} disabled={!isAdmin}>{(["stripe", "resend", "whatsapp", "shopify", "hubspot", "klaviyo", "meta_page"] as DirectProvider[]).map((item) => <option key={item} value={item}>{item === "meta_page" ? "Facebook Page publishing" : item}</option>)}</select></Field>
+                <Field label="Provider"><select value={provider} onChange={(event) => { const value = event.target.value as DirectProvider; setProvider(value); setCredentialKind(["stripe", "resend", "klaviyo", "postiz"].includes(value) ? "api_key" : "access_token"); }} disabled={!isAdmin}>{(["stripe", "resend", "whatsapp", "shopify", "hubspot", "klaviyo", "meta_page", "postiz"] as DirectProvider[]).map((item) => <option key={item} value={item}>{item === "meta_page" ? "Facebook Page publishing" : item === "postiz" ? "Postiz social publishing" : item}</option>)}</select></Field>
                 <Field label="Account label"><input value={accountName} onChange={(event) => setAccountName(event.target.value)} minLength={2} maxLength={180} required disabled={!isAdmin} /></Field>
                 <Field label={provider === "whatsapp" ? "Phone number ID" : provider === "meta_page" ? "Numeric Facebook Page ID" : "External account ID (optional)"} hint={provider === "meta_page" ? "Copy the numeric ID for the exact Page. A profile, ad-account, or business ID is not a substitute." : undefined}><input value={externalAccountId} onChange={(event) => setExternalAccountId(event.target.value)} maxLength={255} pattern={provider === "meta_page" ? "[0-9]{3,30}" : undefined} required={provider === "whatsapp" || provider === "meta_page"} disabled={!isAdmin} /></Field>
                 {provider === "shopify" ? <Field label="Shop domain" hint="Exact store.myshopify.com hostname"><input value={shop} onChange={(event) => setShop(event.target.value)} placeholder="store.myshopify.com" required disabled={!isAdmin} /></Field> : null}
+                {provider === "postiz" ? <Field label="Postiz API base URL" hint="Cloud or self-hosted HTTPS API root ending in /public/v1. Credentials, query strings, and fragments are rejected."><input type="url" pattern="https://.*" value={postizBaseUrl} onChange={event => setPostizBaseUrl(event.target.value)} maxLength={500} required disabled={!isAdmin} /></Field> : null}
                 {provider === "resend" ? <>
                   <Field label="Verified sender address" hint="Required for permissioned campaigns and statement delivery."><input type="email" value={fromEmail} onChange={event => setFromEmail(event.target.value)} required disabled={!isAdmin} /></Field>
                   <Field label="Inbound reply address (optional)" hint="Only signed Resend events addressed to this exact inbox are persisted."><input type="email" value={inboundEmail} onChange={event => setInboundEmail(event.target.value)} disabled={!isAdmin} /></Field>
@@ -104,7 +107,7 @@ export default function Operations() {
                   <Field label="Webhook verify token (optional)" hint="For tenant records. The public GET challenge uses the deployment-level WHATSAPP_WEBHOOK_VERIFY_TOKEN."><input type="password" autoComplete="off" value={verifyToken} onChange={event => setVerifyToken(event.target.value)} minLength={16} disabled={!isAdmin} /></Field>
                 </> : null}
                 <Field label="Credential type"><select value={credentialKind} onChange={(event) => setCredentialKind(event.target.value as "api_key" | "access_token")} disabled={!isAdmin}><option value="api_key">API key</option><option value="access_token">Access token</option></select></Field>
-                <Field label={provider === "meta_page" ? "Page access token" : "Secret"} hint={provider === "meta_page" ? "Use a Page access token for this exact Page with the read and publishing permissions granted by Meta. The token is encrypted and never returned; saving does not test it." : "Sent to the server over this authenticated request; encrypted with AES-256-GCM and never returned."}><input type="password" autoComplete="off" value={credential} onChange={(event) => setCredential(event.target.value)} minLength={8} maxLength={16384} required disabled={!isAdmin} /></Field>
+                <Field label={provider === "meta_page" ? "Page access token" : "Secret"} hint={provider === "meta_page" ? "Use a Page access token for this exact Page with the read and publishing permissions granted by Meta. The token is encrypted and never returned; saving does not test it." : provider === "postiz" ? "Use an organization API key or a pos_ OAuth token. It is sent in the direct Authorization header, encrypted at rest, and never returned. Saving does not test it." : "Sent to the server over this authenticated request; encrypted with AES-256-GCM and never returned."}><input type="password" autoComplete="off" value={credential} onChange={(event) => setCredential(event.target.value)} minLength={8} maxLength={16384} required disabled={!isAdmin} /></Field>
                 <ActionButton type="submit" loading={saveCredential.isPending} disabled={!isAdmin || busy}>Encrypt and save</ActionButton>
               </form>
               <p className="selection-copy">Google Ads and Meta use OAuth from an existing connection. <Link to="/settings">Create the account shell in Settings</Link>, then authorize it below. Saving is not a successful connection test.</p>

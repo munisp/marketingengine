@@ -128,6 +128,9 @@ ingestionRoutes.post("/mcp", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.b
       { name: "platform.list_capabilities", description: "List implemented sync entities and stable public contracts", inputSchema: { type: "object", properties: { workspaceId: { type: "number" } }, required: ["workspaceId"] } },
       { name: "intelligence.list_observations", description: "List dated competitor-ad, AI-visibility or competitive-SEO evidence", inputSchema: { type: "object", properties: { workspaceId: { type: "number" }, kind: { type: "string", enum: ["competitor_ad", "ai_visibility", "competitive_seo"] }, limit: { type: "number" } }, required: ["workspaceId"] } },
       { name: "workspace.recall", description: "Read inspectable workspace memory without implicit writes", inputSchema: { type: "object", properties: { workspaceId: { type: "number" }, limit: { type: "number" } }, required: ["workspaceId"] } },
+      { name: "postiz.list_channels", description: "List discovered Postiz channels and provider schemas without provider writes", inputSchema: { type: "object", properties: { workspaceId: { type: "number" }, limit: { type: "number" } }, required: ["workspaceId"] } },
+      { name: "social.list_posts", description: "List local approval, scheduling and reconciled publication states", inputSchema: { type: "object", properties: { workspaceId: { type: "number" }, limit: { type: "number" } }, required: ["workspaceId"] } },
+      { name: "social.list_metrics", description: "List dated Postiz-labelled observations, never revenue facts", inputSchema: { type: "object", properties: { workspaceId: { type: "number" }, limit: { type: "number" } }, required: ["workspaceId"] } },
     ] });
   }
   if (request.method !== "tools/call") {
@@ -148,6 +151,9 @@ ingestionRoutes.post("/mcp", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.b
     "platform.list_capabilities": "capabilities",
     "intelligence.list_observations": "observations",
     "workspace.recall": "memory",
+    "postiz.list_channels": "postiz_channels",
+    "social.list_posts": "social_posts",
+    "social.list_metrics": "social_metrics",
   };
   const toolName = typeof request.params.name === "string" ? request.params.name : "";
   const section = toolSections[toolName];
