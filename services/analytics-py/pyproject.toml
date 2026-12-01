@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ray = ["ray[data]>=2.49,<3", "pyarrow>=20,<23"]
+ray = ["ray[data]>=2.49,<3", "pyarrow>=20,<27"]
 spark = ["pyspark>=4.0,<4.1", "delta-spark>=4.0,<4.1", "apache-sedona>=1.8,<1.9"]
 flink = ["apache-flink>=2.1,<2.2"]
 test = ["pytest>=8.4,<10", "pytest-asyncio>=1.2,<2", "jsonschema>=4.25,<5"]
