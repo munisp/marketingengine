@@ -15,6 +15,23 @@
 | Lifecycle browser acceptance | Retention/legal hold persisted; same-person approval was rejected; closure immediately blocked an ordinary settings write; cancellation restored active state and normal writes. Export success was reported only after the configured acceptance storage acknowledged upload |
 | Unavailable-storage export regression | A mocked unavailable-storage boundary returned `blocked` with `STORAGE_NOT_PROVISIONED`, no object key, and no stored-file row; no completed-export claim was persisted |
 
+## Clean-runner release candidate — 2026-12-01
+
+[GitHub Actions run 46547444217](https://github.com/munisp/marketingengine/actions/runs/46547444217), triggered by [pull request #2](https://github.com/munisp/marketingengine/pull/2), tested head `9b851f0fc58722f85480903a66231561a4fb269e` against recovery base `ed30e706d7cef8e882019148de0ab73c7fdee5cb`.
+
+| Clean-runner job | Observed result |
+| --- | --- |
+| Application | Passed: clean npm install, lint, TypeScript, application/PostgreSQL tests, and production build |
+| Python | Passed: 21 tests, source compilation, Temporal imports, and deployment verification |
+| Go ledger | Passed: formatting, module tidiness, tests, and vet |
+| Rust query | Passed: formatting, locked tests, and strict Clippy |
+| Secret scan | Passed |
+| Rendered manifests | Failed: `kubectl apply --dry-run=client --validate=false` attempted API-server discovery without a cluster |
+
+The manifest failure was reproduced locally with the workflow's pinned kubectl `v1.34.1`. Kustomize rendered successfully; the apply command could not perform API discovery. The corrected offline validation uses Kustomize plus structural YAML checks and passed locally on all 24 rendered Kubernetes documents. This does not replace server-side Kubernetes validation.
+
+At the time of this record, the current GitHub credential cannot publish workflow-file changes, so the correction remains local and a new all-green run is still required on the exact final commit. Five passing jobs are not reported as a complete workflow pass. See `RELEASE_CANDIDATE.md` for the release-specific evidence.
+
 Browser acceptance used PGlite, a synthetic local Keycloak/JWKS identity, explicitly labeled synthetic fixtures, and the production frontend. It exercised real tRPC routes and database constraints but does not establish live identity, provider, or production object-storage acceptance. The two lifecycle rejection tests produced expected error notices; the subsequent route sweep had zero unexpected errors. No live TypeSafe/Jev, Resend, Temporal, advertising, social, messaging, payment, or production storage outcome is implied.
 
 ## Verified locally
@@ -61,8 +78,8 @@ Browser acceptance used PGlite, a synthetic local Keycloak/JWKS identity, explic
 | Scheduler route acceptance | In application integration, missing `SEO_INTERNAL_TOKEN` returns 503, a wrong bearer returns 401, and the correct bearer returns completed/zero due claims. Against the running production server, an unauthenticated request returned 401 and the configured test token returned 200 with zero claims |
 | Advanced SEO desktop browser acceptance | All six workspaces—Technical, Research, Authority & PR, Publishing, Local & AI, and Content refresh—rendered at 1440×1000 against the production server and PostgreSQL-compatible runtime. Expected headings/forms/evidence were present, mutating controls were disabled in the public demo, page details expanded, no document-level horizontal overflow occurred, and the final console had zero errors |
 | Advanced SEO mobile browser acceptance | The same six workspaces passed at 390×844 with 44px tab targets, zero document-level horizontal overflow, zero overflowing forms, working internal tab scrolling, readable evidence/status layouts, disabled public-demo mutations, and zero console errors. Screenshots were visually inspected |
-| Go ledger | Not rerun in the current environment because the Go toolchain is unavailable. Repository CI runs formatting/tidiness checks, `go test -mod=readonly ./...`, and vet with the committed `go.sum`; a clean-runner pass remains required |
-| Rust DataFusion query | Not rerun in the current environment because Cargo is unavailable. Repository CI runs formatting, `cargo test --locked`, and strict Clippy with the committed `Cargo.lock`; a clean-runner pass remains required |
+| Go ledger | Local Go tooling remains unavailable. Clean-runner run 46547444217 passed formatting/tidiness checks, `go test -mod=readonly ./...`, and vet with the committed `go.sum` at head `9b851f0fc58722f85480903a66231561a4fb269e` |
+| Rust DataFusion query | Local Cargo/Rust tooling remains unavailable. Clean-runner run 46547444217 passed formatting, `cargo test --locked`, and strict Clippy with the committed `Cargo.lock` at head `9b851f0fc58722f85480903a66231561a4fb269e` |
 | Deployment YAML/JSON | Parsed successfully |
 | Deployment contracts | 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles checked |
 | Credential scan | 369 text/source files scanned in the final tree; zero high-confidence GitHub-token, private-key, or AWS-access-key findings after excluding only the scanner's own private-key signature in `scripts/verify-deploy.py` |
@@ -120,7 +137,7 @@ The application integration, direct SQL, and browser checks exercise real migrat
 
 ## Not verified in this environment
 
-- Clean-runner GitHub CI execution for the application, Python, Go, and Rust suites.
+- An all-green clean-runner workflow on the exact final release commit. Run 46547444217 passed application, Python, Go, Rust, and secret scan; rendered manifests failed on the reproduced offline-kubectl discovery error. The corrected 24-document offline check passes locally but still requires workflow-file publication and an observed rerun.
 - Target-server PostgreSQL role, migration, function-grant, and forced-RLS acceptance.
 - Live Temporal server workflow execution.
 - Heavy Flink, Spark, Delta, Ray, and Sedona cluster execution.
@@ -141,14 +158,14 @@ The application integration, direct SQL, and browser checks exercise real migrat
 - Live WhatsApp Cloud API sending, delivery, or read receipts. The simple launchpad handoff deliberately prepares only a `wa.me` link; the separate permissioned-messaging adapter has mocked acceptance and signed-event contracts but no live delivery acceptance.
 - Mojaloop scheme-adapter callbacks, PKI, quoting, JWS, settlement, and TigerBeetle reconciliation.
 
-CI is configured to execute application, Python, Go, Rust, PostgreSQL, deployment, and secret-scan checks on a clean runner. A CI configuration is not itself a passing CI result.
+CI is configured to execute application, Python, Go, Rust, PostgreSQL, deployment, and secret-scan checks on a clean runner. The observed release-candidate run establishes five passing jobs and one failed rendered-manifest job; neither CI configuration nor the locally corrected manifest check is represented as a complete clean-runner pass.
 
 ## Required production work
 
 1. Provision a PostgreSQL `DATABASE_URL` for the hosted runtime and repeat migration, runtime-grant, transaction, and forced-RLS acceptance with the target server roles.
-2. Observe the committed application, Python, Go, and Rust suites passing on clean-runner CI.
+2. Publish the tested offline rendered-manifest workflow correction with a workflow-write-capable credential, then observe all six jobs passing on the exact final release commit. The application, Python, Go, Rust, and secret-scan passes from run 46547444217 remain valid only for that run's recorded head.
 3. Reconcile every vendor profile with a pinned official chart/operator version and run server-side validation.
-4. Implement any dedicated Graphed modules still marked catalog-only in `TRACEABILITY.md`.
+4. Use the prioritized P0/P1/P2 roadmap in `GRAPHED_GAP_ANALYSIS.md` to select and implement dedicated Graphed-comparable modules. Do not treat catalog entries as implementations or pursue features that would weaken consent, approval, tenant-isolation, provenance, or no-autonomous-execution boundaries.
 5. Rehearse every implemented TypeSafe, Search Console, Firecrawl, Kimi, media, enrichment, outbound, Meta, and Google Ads adapter against real credentialed accounts; implement only the remaining catalog-only adapters with the same contract, idempotency, cost-capture, and failure-state discipline. Calibrate Jev per tenant in shadow mode and pin a versioned model before advisory use.
 6. Rehearse launchpad imports with redacted real payment exports and independently reconcile source totals, fees, exceptions, and period boundaries in NGN or EUR. Do not enable a live payment or WhatsApp claim without a separately governed, tested adapter and real status evidence.
 7. Obtain jurisdiction-specific commercial/legal/tax review and run a redacted real-tenant success-fee rehearsal, including agreement versions, new-customer evidence, collection, refund windows, statements, credit notes, disputes, audit retention, and actual invoice collection. Validate operating sustainability with real service costs rather than demo assumptions.

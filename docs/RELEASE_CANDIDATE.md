@@ -2,16 +2,32 @@
 
 ## Scope
 
-This release candidate preserves the verified application recovery commit `ed30e706d7cef8e882019148de0ab73c7fdee5cb` and adds release documentation only. Remote `main` and the immutable `backup/exact-ed30e70` recovery point are not overwritten.
+This release candidate preserves the verified application recovery commit `ed30e706d7cef8e882019148de0ab73c7fdee5cb` and adds release documentation; the separately tested workflow correction remains local until workflow-file write permission is available. Remote `main` and the immutable `backup/exact-ed30e70` recovery point are not overwritten.
 
-The clean-runner workflow is exercised through a pull request targeting `backup/exact-ed30e70`, whose workflow already contains the `pull_request` trigger. This avoids requiring workflow-file write permission and does not treat CI configuration as a passing result.
+The clean-runner workflow is exercised through [pull request #2](https://github.com/munisp/marketingengine/pull/2), which targets `backup/exact-ed30e70` and reuses its existing `pull_request` trigger. This path does not merge the pull request, close the recovery issue, delete branches, or alter remote `main`.
 
-## Evidence to record
+## Observed clean-runner evidence — 2026-12-01
 
-The final release documentation must record the actual pull-request run URL/ID, tested commit SHA, and the application, Python, Go, Rust, rendered-manifest, and secret-scan job outcomes. Any failure must be fixed and followed by a new observed run on the final commit.
+- **Run:** [46547444217](https://github.com/munisp/marketingengine/actions/runs/46547444217)
+- **Tested head:** `9b851f0fc58722f85480903a66231561a4fb269e`
+- **Base:** `ed30e706d7cef8e882019148de0ab73c7fdee5cb`
+- **Event:** `pull_request`
 
-A clean-runner pass does not certify target PostgreSQL roles, live Temporal/Kubernetes/gateway/storage, external provider acceptance, payment or message delivery, or real-world customer/revenue uplift. Those remain separate acceptance items in `VERIFICATION.md`.
+| Job | Result | Evidence |
+| --- | --- | --- |
+| Application | Passed | npm clean install, ESLint, TypeScript, 160 application tests, direct PostgreSQL verification, and production build |
+| Python | Passed | 21 tests, source compilation, Temporal imports, and deployment contracts |
+| Go ledger | Passed | formatting, module tidiness, tests, and vet |
+| Rust query | Passed | formatting, locked tests, and strict Clippy |
+| Secret scan | Passed | Gitleaks |
+| Rendered manifests | Failed | The workflow's offline kubectl command attempted API-server discovery without a cluster |
+
+The failed job used `kubectl apply --dry-run=client --validate=false`. The exact command was reproduced locally and failed with API discovery errors. Kustomize itself rendered successfully. The corrected offline check uses Kustomize plus structural YAML validation and passed locally on **24 rendered Kubernetes documents**. Server-side Kubernetes validation remains a separate production acceptance requirement.
+
+The workflow correction could not be published with the current GitHub integration because workflow-file updates require additional workflow-write permission. The release therefore has **five passing clean-runner jobs and one failed job**, not an all-green CI claim. The remaining release action is to publish the tested workflow correction and observe a new all-green run on the exact final commit.
+
+A future clean-runner pass will not certify target PostgreSQL roles, live Temporal/Kubernetes/gateway/storage, external provider acceptance, payment or message delivery, or real-world customer/revenue uplift. Those remain separate acceptance items in `VERIFICATION.md`.
 
 ## Product comparison
 
-The current Graphed comparison and prioritized roadmap are in `GRAPHED_GAP_ANALYSIS.md`. Full live Graphed parity is not claimed.
+The current 44-area Graphed comparison and prioritized roadmap are in `GRAPHED_GAP_ANALYSIS.md`. Full live Graphed parity is not claimed.
