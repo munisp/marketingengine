@@ -8,19 +8,21 @@ The clean-runner workflow is exercised through [pull request #2](https://github.
 
 ## Observed clean-runner evidence — 2026-12-01
 
-- **Run:** [46547444217](https://github.com/munisp/marketingengine/actions/runs/46547444217)
-- **Tested head:** `9b851f0fc58722f85480903a66231561a4fb269e`
+- **Run:** [46549771119](https://github.com/munisp/marketingengine/actions/runs/46549771119)
+- **Tested head:** `2c5d9145e13d951ad56965ee3a702378e5554bfc`
 - **Base:** `ed30e706d7cef8e882019148de0ab73c7fdee5cb`
 - **Event:** `pull_request`
 
-| Job | Result | Evidence |
-| --- | --- | --- |
-| Application | Passed | npm clean install, ESLint, TypeScript, 160 application tests, direct PostgreSQL verification, and production build |
-| Python | Passed | 21 tests, source compilation, Temporal imports, and deployment contracts |
-| Go ledger | Passed | formatting, module tidiness, tests, and vet |
-| Rust query | Passed | formatting, locked tests, and strict Clippy |
-| Secret scan | Passed | Gitleaks |
-| Rendered manifests | Failed | The workflow's offline kubectl command attempted API-server discovery without a cluster |
+The same five-pass/one-failure outcome was first observed in [run 46547444217](https://github.com/munisp/marketingengine/actions/runs/46547444217) at `9b851f0fc58722f85480903a66231561a4fb269e` and again in [run 46549248829](https://github.com/munisp/marketingengine/actions/runs/46549248829) at `8c687ed0d8c774c1e66097950a6d5e78f1f82804`. Run 46549542372 was cancelled after its Python and rendered-manifest jobs completed; it is not used as release evidence.
+
+| Job                | Result | Evidence                                                                                                           |
+| ------------------ | ------ | ------------------------------------------------------------------------------------------------------------------ |
+| Application        | Passed | npm clean install, ESLint, TypeScript, 160 application tests, direct PostgreSQL verification, and production build |
+| Python             | Passed | 21 tests, source compilation, Temporal imports, and deployment contracts                                           |
+| Go ledger          | Passed | formatting, module tidiness, tests, and vet                                                                        |
+| Rust query         | Passed | formatting, locked tests, and strict Clippy                                                                        |
+| Secret scan        | Passed | Gitleaks                                                                                                           |
+| Rendered manifests | Failed | The workflow's offline kubectl command attempted API-server discovery without a cluster                            |
 
 The failed job used `kubectl apply --dry-run=client --validate=false`. The exact command was reproduced locally and failed with API discovery errors. Kustomize itself rendered successfully. The corrected offline check uses Kustomize plus structural YAML validation and passed locally on **24 rendered Kubernetes documents**. Server-side Kubernetes validation remains a separate production acceptance requirement.
 

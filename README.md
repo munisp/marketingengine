@@ -50,7 +50,7 @@ This repository is an implementation candidate, not a claim that every external 
 - Kafka fact contract, Delta/Parquet lakehouse jobs, ClickHouse deduplication contracts, Dapr components, APISIX/Keycloak configuration, and Kubernetes security policies.
 - Responsive PWA interface with route-level code splitting.
 
-See [Feature traceability](docs/TRACEABILITY.md) for video/Graphed coverage and explicit provider boundaries.
+See [Feature traceability](docs/TRACEABILITY.md) for video/Graphed workflow coverage and explicit provider boundaries, and the [extensive Graphed gap analysis](docs/GRAPHED_GAP_ANALYSIS.md) for the current 44-area comparison, packaging inconsistencies, and prioritized P0/P1/P2 roadmap. Full live Graphed parity is not claimed.
 
 ## Commercial promise and success-fee model
 
@@ -117,24 +117,24 @@ Responsibilities and fact contracts are detailed in [Architecture](docs/ARCHITEC
 
 ## Repository layout
 
-| Path | Purpose |
-| --- | --- |
-| `src/` | React product interface and PWA |
-| `api/` | Hono/tRPC application, analytics, ingestion, identity, approvals, storage |
-| `contracts/` | Shared connector, workflow, warehouse, and CSV contracts |
-| `db/` | The 95-table PostgreSQL/Drizzle application schema |
-| `deploy/postgres/` | PostgreSQL migrations, RLS, identity functions, and runtime grants |
-| `deploy/events/` | Versioned Kafka JSON Schema |
-| `deploy/clickhouse/` | Analytical tables |
-| `deploy/apisix/` | OIDC gateway declarative configuration |
-| `deploy/kubernetes/` | Workloads, services, ingress, and network policies |
-| `deploy/dapr/` | Scoped Kafka and Redis components |
-| `deploy/vendors/` | Vendor deployment profiles; reconcile with pinned charts before installation |
-| `services/ledger-go/` | TigerBeetle, Kafka, and Mojaloop service |
-| `services/query-rs/` | Allowlisted DataFusion queries over Parquet |
-| `services/analytics-py/` | Temporal, Flink, Spark, Delta, Ray, Sedona, and Kubecost workers |
-| `scripts/` | Repeatable PostgreSQL and deployment verification |
-| `docs/` | Architecture, deployment, security, parity, and accounting documentation |
+| Path                     | Purpose                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `src/`                   | React product interface and PWA                                              |
+| `api/`                   | Hono/tRPC application, analytics, ingestion, identity, approvals, storage    |
+| `contracts/`             | Shared connector, workflow, warehouse, and CSV contracts                     |
+| `db/`                    | The 95-table PostgreSQL/Drizzle application schema                           |
+| `deploy/postgres/`       | PostgreSQL migrations, RLS, identity functions, and runtime grants           |
+| `deploy/events/`         | Versioned Kafka JSON Schema                                                  |
+| `deploy/clickhouse/`     | Analytical tables                                                            |
+| `deploy/apisix/`         | OIDC gateway declarative configuration                                       |
+| `deploy/kubernetes/`     | Workloads, services, ingress, and network policies                           |
+| `deploy/dapr/`           | Scoped Kafka and Redis components                                            |
+| `deploy/vendors/`        | Vendor deployment profiles; reconcile with pinned charts before installation |
+| `services/ledger-go/`    | TigerBeetle, Kafka, and Mojaloop service                                     |
+| `services/query-rs/`     | Allowlisted DataFusion queries over Parquet                                  |
+| `services/analytics-py/` | Temporal, Flink, Spark, Delta, Ray, Sedona, and Kubecost workers             |
+| `scripts/`               | Repeatable PostgreSQL and deployment verification                            |
+| `docs/`                  | Architecture, deployment, security, parity, and accounting documentation     |
 
 ## Local application
 
@@ -166,18 +166,19 @@ python3 -m pip install -e '.[test]'
 pytest
 ```
 
-Current local results:
+Current local and clean-runner results:
 
 - 160 application tests pass across 21 files, including 57 PostgreSQL application integration tests and five schema/CRUD/RLS adapter tests. Coverage includes acquisition/CRM, campaign and creative deployment, revenue closure and assurance, permissioned messaging, social publishing, scheduled reporting, Jev evaluation, offline synchronization, localization, and workspace lifecycle.
 - 21 Python analytics/workflow tests pass; Python source compilation and Temporal workflow/worker/schedule imports succeed.
 - Twenty-six PostgreSQL migrations apply; 162 database checks pass against 95 tables with RLS enabled and forced, including lifecycle approval/legal-hold constraints, immutable offline receipts, evaluation evidence, reporting output, provider-attempt boundaries, and cross-tenant isolation.
-- Go and Rust checks were not rerun in this environment because their local toolchains are unavailable. Repository CI still runs `go test -mod=readonly ./...` and `cargo test --locked`; committed lockfiles remain present.
+- GitHub clean-runner [run 46549771119](https://github.com/munisp/marketingengine/actions/runs/46549771119) passed application, Python, Go, Rust, and secret-scan jobs at commit `2c5d9145e13d951ad56965ee3a702378e5554bfc`. Go/Rust toolchains remain unavailable locally; the clean-runner result is the authoritative service-check evidence for that exact commit.
+- The rendered-manifest job in that run failed because `kubectl apply --dry-run=client --validate=false` attempted API discovery without a cluster. The reproduced correction renders the same manifests and validates all 24 Kubernetes documents offline. Publishing the workflow correction still requires workflow-file write permission, so an all-green final run is not yet claimed.
 - Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles. The web and Temporal-worker manifests share the internal automation token reference and private application URL.
 - The final 16-route browser sweep passed at 1440×1000 and 390×844 with no horizontal overflow, unexpected console/page errors, failed same-origin requests, or asset failures. Messaging, social, creative, reporting, evaluation, experiment, acquisition, video, and settings views were exercised.
 - Offline browser acceptance covers device-only save/reload, explicit synchronization, immutable receipt refresh, changed-content conflict preservation, and the focused 390px outbox. Lifecycle acceptance covers retention/legal hold, export storage outcomes, same-person approval rejection, immediate write blocking, cancellation, and write restoration. Portuguese localization persists across reload and public-demo controls remain read-only.
 - Application lint, TypeScript, and production build pass. The production dependency audit reports zero known vulnerabilities.
 
-Heavy cluster execution, clean-runner CI, target-server PostgreSQL roles, real object storage, live Kimi/provider integrations, and real payment/messaging/social delivery require separate environment verification. Launchpad CSV payment rows are imported evidence, not live provider synchronization; launchpad WhatsApp links are prepared locally, while the separate permissioned-messaging adapter requires signed provider evidence and live acceptance. Commercial agreement text is operational product logic, not jurisdiction-specific legal or tax advice; each tenant must obtain appropriate review. Google Ads/Meta conversion-feedback adapters are implemented and contract-tested locally, but no live provider acceptance is claimed.
+Heavy cluster execution, an all-green final clean-runner workflow, target-server PostgreSQL roles, real object storage, live Kimi/provider integrations, and real payment/messaging/social delivery require separate environment verification. Launchpad CSV payment rows are imported evidence, not live provider synchronization; launchpad WhatsApp links are prepared locally, while the separate permissioned-messaging adapter requires signed provider evidence and live acceptance. Commercial agreement text is operational product logic, not jurisdiction-specific legal or tax advice; each tenant must obtain appropriate review. Google Ads/Meta conversion-feedback adapters are implemented and contract-tested locally, but no live provider acceptance is claimed.
 
 ## Production identity
 
@@ -224,7 +225,8 @@ Creative files belong in object storage. The application persists object keys, n
 ## Documentation
 
 - [Architecture and stack responsibilities](docs/ARCHITECTURE.md)
-- [Video and Graphed traceability](docs/TRACEABILITY.md)
+- [Video and Graphed workflow traceability](docs/TRACEABILITY.md)
+- [Current Graphed feature comparison, gap analysis, and roadmap](docs/GRAPHED_GAP_ANALYSIS.md)
 - [ROI and cost accounting](docs/COST_ACCOUNTING.md)
 - [Security and tenancy](docs/SECURITY.md)
 - [Deployment and operations](docs/DEPLOYMENT.md)
