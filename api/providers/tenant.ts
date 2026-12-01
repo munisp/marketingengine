@@ -15,6 +15,7 @@ export const directCredentialProviders = [
   "resend",
   "whatsapp",
   "shopify",
+  "ga4",
   "hubspot",
   "klaviyo",
   "meta_page",
@@ -217,6 +218,21 @@ export async function testTenantConnection(
         null,
       accountName: connection.accountName,
     };
+  }
+  if (connection.provider === "ga4") {
+    const propertyId = connection.externalAccountId?.trim() ?? "";
+    if (!/^\d{1,20}$/.test(propertyId))
+      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "GA4 requires the numeric property ID as the external account ID. No external request was made." });
+    const result = await requestProviderJson<{ rowCount?: number }>({
+      provider: "ga4",
+      onExternalCall,
+      url: `https://analyticsdata.googleapis.com/v1beta/properties/${propertyId}:runReport`,
+      method: "POST",
+      headers: { authorization: `Bearer ${accessToken(secret)}` },
+      body: { dateRanges: [{ startDate: "yesterday", endDate: "yesterday" }], metrics: [{ name: "sessions" }], limit: 1 },
+      maxBytes: 100_000,
+    });
+    return { provider: connection.provider, externalAccountId: propertyId, accountName: connection.accountName, evidence: { rowCount: result.rowCount ?? null } };
   }
   if (connection.provider === "shopify") {
     const shop =

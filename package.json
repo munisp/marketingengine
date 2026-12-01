@@ -3,6 +3,21 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "bin": {
+    "marketing-engine": "./bin/marketing-engine.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./sdk/index.d.ts",
+      "import": "./sdk/index.mjs"
+    }
+  },
+  "files": [
+    "bin/",
+    "sdk/",
+    "contracts/runtime-catalog.ts",
+    "README.md"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "vite build && esbuild api/boot.ts --platform=node --bundle --format=esm --outdir=dist --banner:js=\"import { createRequire } from 'module';const require = createRequire(import.meta.url);\"",

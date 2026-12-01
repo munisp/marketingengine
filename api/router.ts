@@ -22,6 +22,8 @@ import { socialRouter } from "./social-router";
 import { reportingRouter } from "./reporting-router";
 import { evaluationRouter } from "./evaluation-router";
 import { lifecycleRouter } from "./lifecycle-router";
+import { intelligenceRouter } from "./intelligence-router";
+import { platformRouter } from "./platform-router";
 import { createRouter, publicQuery } from "./middleware";
 
 export const appRouter = createRouter({
@@ -50,6 +52,8 @@ export const appRouter = createRouter({
   reporting: reportingRouter,
   evaluation: evaluationRouter,
   lifecycle: lifecycleRouter,
+  intelligence: intelligenceRouter,
+  platform: platformRouter,
 });
 
 export type AppRouter = typeof appRouter;
