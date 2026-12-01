@@ -6,6 +6,14 @@ This release candidate preserves the verified application recovery commit `ed30e
 
 The clean-runner workflow is exercised through [pull request #2](https://github.com/munisp/marketingengine/pull/2), which targets `backup/exact-ed30e70` and reuses its existing `pull_request` trigger. This path does not merge the pull request, close the recovery issue, delete branches, or alter remote `main`.
 
+## Current local Postiz increment — 2026-12-01
+
+The current `release/clean-runner-graphed-analysis` work adds tenant-owned Postiz Cloud/self-hosted credentials, discovered channels/settings, independently approved one-attempt scheduled publishing, server-side rights-cleared media upload, idempotent callback receipts with separate API reconciliation, staged provider analytics, and three additional read-only REST/MCP tools. Local verification passed 183 application tests across 25 files, 64 PostgreSQL application integration tests, 175 direct PostgreSQL checks across 28 migrations, 108 forced-RLS tables, lint, TypeScript, deployment contracts, and the production build.
+
+Writable Operations and all five Social tabs also passed desktop/mobile production-browser acceptance with synthetic local identity, PGlite, and a fixture credential. Credential saving remained encrypted/action-required and made no provider request. These results do not establish live Postiz account discovery, media acceptance, scheduling, publication, webhook delivery, analytics, target PostgreSQL/storage/identity/scheduler acceptance, or production readiness.
+
+No clean-runner result exists for this Postiz increment yet. The older run below remains evidence only for its recorded head; it must not be attributed to the current final commit.
+
 ## Observed clean-runner evidence — 2026-12-01
 
 - **Run:** [46549771119](https://github.com/munisp/marketingengine/actions/runs/46549771119)

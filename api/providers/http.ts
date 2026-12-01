@@ -109,6 +109,52 @@ export async function requestProviderJson<T>(
   }
 }
 
+/** One multipart provider request. File bytes and credentials are never logged. */
+export async function requestProviderUpload<T>(request: Omit<ProviderRequest, "body" | "method"> & {
+  bytes: Uint8Array;
+  fileName: string;
+  contentType: string;
+}): Promise<T> {
+  const form = new FormData();
+  const bytes = new Uint8Array(request.bytes.byteLength);
+  bytes.set(request.bytes);
+  form.append("file", new Blob([bytes.buffer], { type: request.contentType }), request.fileName);
+  form.append("adjust", "false");
+  let response: Response;
+  try {
+    request.onExternalCall?.();
+    response = await fetch(request.url, {
+      method: "POST",
+      headers: { accept: "application/json", ...request.headers },
+      body: form,
+      signal: AbortSignal.timeout(request.timeoutMs ?? 60_000),
+      redirect: "error",
+    });
+  } catch {
+    throw new ProviderRequestError(
+      request.provider,
+      null,
+      `${request.provider} could not be reached or timed out during upload. The request was not automatically repeated.`,
+    );
+  }
+  const text = await response.text();
+  if (text.length > (request.maxBytes ?? 100_000)) {
+    throw new ProviderRequestError(request.provider, response.status, `${request.provider} returned an oversized upload response.`);
+  }
+  if (!response.ok) {
+    throw new ProviderRequestError(
+      request.provider,
+      response.status,
+      `${request.provider} rejected the upload with HTTP ${response.status}. Check media and permissions before a new deliberate attempt.`,
+    );
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new ProviderRequestError(request.provider, response.status, `${request.provider} returned an invalid upload response.`);
+  }
+}
+
 export function externalId(value: unknown): string | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;

@@ -3,7 +3,7 @@
 **Assessment date:** 2026-12-01  
 **Original assessment baseline:** `ed30e706d7cef8e882019148de0ab73c7fdee5cb`
 
-**Implementation reconciliation:** `release/clean-runner-graphed-analysis`, migration `0027`, and the 2026-12-01 local verification evidence
+**Implementation reconciliation:** `release/clean-runner-graphed-analysis`, migration `0028`, and the 2026-12-01 local verification evidence
 **Assessment type:** public-product research plus implementation and verification review  
 **Decision supported:** product strategy, engineering prioritization, procurement questions, and release planning—not a claim of live Graphed parity
 
@@ -46,7 +46,7 @@ The original recommendations above are retained for comparison. The current impl
 | Intelligence and enrichment | Immutable dated observations, deliberate Kimi visibility measurement, Meta Ad Library reads, recurring schedules, and per-column grids are implemented. Brand citations require an exact hostname or true subdomain. | Kimi is one engine, not multi-engine coverage. Competitive SEO stays blocked without a supported provider. Live Meta/Kimi/Apollo acceptance and grid export remain. |
 | Collaboration and creative | Signed, team-bound, read-only Slack responses; inspectable visibility-scoped memories; owned-asset batch plans; and deterministic transcript QA are implemented. | Live Slack acceptance, media generation, automatic repair, collaborative editing, and autonomous next-step execution are not claimed. |
 | Plugins and managed resources | Four reviewed first-party plugin manifests support tenant installation/enablement. Reviewed runtime templates and managed-resource desired state are persisted with credential-shaped configuration rejection. | There is no third-party ecosystem, arbitrary code execution, provisioner integration, observed infrastructure state, or production-readiness claim. |
-| Verification | 178 application tests across 23 files, 168 direct PostgreSQL checks across 27 migrations, 104 forced-RLS tables, deployment checks, lint, TypeScript, production build, and desktop/mobile acceptance of `/intelligence` and `/platform` passed locally. | External providers, target infrastructure, remote CI on the final commit, actual runtime execution, and business outcomes remain separately unverified. |
+| Verification | 183 application tests across 25 files, 175 direct PostgreSQL checks across 28 migrations, 108 forced-RLS tables, deployment checks, lint, TypeScript, production build, desktop/mobile acceptance of `/intelligence` and `/platform`, and writable Postiz Operations/all-five-Social-tab acceptance passed locally. | External providers—including live Postiz—target infrastructure, remote CI on the final commit, actual runtime execution, and business outcomes remain separately unverified. |
 
 ## Evidence and status rules
 

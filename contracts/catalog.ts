@@ -1,7 +1,7 @@
 export type ConnectorDefinition = {
   provider: string;
   name: string;
-  category: "advertising" | "analytics" | "crm" | "commerce" | "warehouse" | "files";
+  category: "advertising" | "analytics" | "crm" | "commerce" | "warehouse" | "files" | "social";
   description: string;
   implementation: "csv_api" | "credential_adapter";
   entities: string[];
@@ -22,6 +22,7 @@ export const connectorCatalog: ConnectorDefinition[] = [
   { provider: "search_console", name: "Search Console", category: "analytics", description: "Queries, pages, impressions, clicks and average position.", implementation: "credential_adapter", entities: ["queries", "pages", "countries", "devices"] },
   { provider: "postgres", name: "PostgreSQL", category: "warehouse", description: "External warehouse registration for controlled schema discovery.", implementation: "credential_adapter", entities: ["tables", "columns", "views"] },
   { provider: "clickhouse", name: "ClickHouse", category: "warehouse", description: "External analytical warehouse for high-volume event data.", implementation: "credential_adapter", entities: ["tables", "columns", "views"] },
+  { provider: "postiz", name: "Postiz", category: "social", description: "Discovered social channels, approval-gated scheduled publishing, reconciled publication evidence and provider-labelled engagement observations.", implementation: "credential_adapter", entities: ["channels", "scheduled posts", "publication evidence", "channel analytics", "post analytics"] },
 ];
 
 export type ConnectorCapability = ConnectorDefinition & {
@@ -45,10 +46,12 @@ export const connectorCapabilities: ConnectorCapability[] = connectorCatalog.map
     ? "managed_incremental"
     : connector.provider === "csv" || connector.provider === "rest"
       ? "import_only"
-      : connector.provider === "search_console"
+      : connector.provider === "search_console" || connector.provider === "postiz"
         ? "dedicated_workflow"
         : "not_implemented",
-  normalizedEntities: managedConnectorEntities[connector.provider] ?? [],
+  normalizedEntities: managedConnectorEntities[connector.provider] ?? (connector.provider === "postiz"
+    ? ["postiz_channels", "social_posts", "postiz_webhook_events", "social_metric_observations"]
+    : []),
   requiredPermission: connector.provider === "ga4"
     ? "Google Analytics Data API read access and a numeric GA4 property ID"
     : connector.provider === "shopify"
@@ -57,7 +60,9 @@ export const connectorCapabilities: ConnectorCapability[] = connectorCatalog.map
         ? "Read access to PaymentIntents, Charges and Balance Transactions"
         : connector.provider === "hubspot"
           ? "Read access to CRM contacts"
-          : "No managed sync permission is claimed for this catalogue entry",
+          : connector.provider === "postiz"
+            ? "A tenant-owned Postiz API key or OAuth token; channel availability and write permission are discovered from the provider"
+            : "No managed sync permission is claimed for this catalogue entry",
   providerAcceptance: "not_verified_by_this_release",
 }));
 

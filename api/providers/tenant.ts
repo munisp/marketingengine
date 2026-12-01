@@ -9,6 +9,7 @@ import {
 import { openSecret, type TenantSecret } from "../credential-vault";
 import { getDb } from "../queries/connection";
 import { providerEnv, requestProviderForm, requestProviderJson } from "./http";
+import { listPostizIntegrations } from "./postiz";
 
 export const directCredentialProviders = [
   "stripe",
@@ -19,6 +20,7 @@ export const directCredentialProviders = [
   "hubspot",
   "klaviyo",
   "meta_page",
+  "postiz",
 ] as const;
 export const oauthProviders = ["google_ads", "meta"] as const;
 export type DirectCredentialProvider =
@@ -181,6 +183,15 @@ export async function testTenantConnection(
       provider: connection.provider,
       externalAccountId: result.id,
       accountName: result.name?.trim().slice(0, 180) || connection.accountName,
+    };
+  }
+  if (connection.provider === "postiz") {
+    const integrations = await listPostizIntegrations({ connection, secret, onExternalCall });
+    return {
+      provider: connection.provider,
+      externalAccountId: connection.externalAccountId,
+      accountName: connection.accountName,
+      evidence: { integrationsDiscovered: integrations.length, activeIntegrations: integrations.filter(item => !item.disabled).length },
     };
   }
   if (connection.provider === "meta") {

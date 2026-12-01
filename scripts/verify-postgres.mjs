@@ -726,6 +726,49 @@ try {
     VALUES (101, 9601, 9601, 'comment_9601', 'Duplicate provider comment', repeat('e', 64))`));
   results.push("social posts enforce independent approval, one attempt, provider evidence, and comment idempotency");
 
+  await db.query(`INSERT INTO connections
+    (id, workspace_id, provider, account_name, status, access, config)
+    VALUES (9602, 101, 'postiz', 'SQL Postiz', 'connected', 'write', '{"baseUrl":"https://api.postiz.com/public/v1"}')`);
+  await db.query(`INSERT INTO postiz_channels
+    (id, workspace_id, connection_id, external_integration_id, identifier, display_name, settings, payload_hash, last_synced_at)
+    VALUES (9602, 101, 9602, 'postiz-integration-1', 'x', 'SQL Postiz Channel', '{}', repeat('a', 64), now())`);
+  await db.query(`INSERT INTO social_posts
+    (id, workspace_id, connection_id, postiz_channel_id, created_by, approved_by, body, content_hash, idempotency_key,
+     status, scheduled_for, external_post_id, external_call_made, attempt_count, provider_settings, approved_at, last_attempt_at)
+    VALUES (9602, 101, 9602, 9602, 1, 3, 'SQL scheduled Postiz post', repeat('b', 64), 'sql-postiz-scheduled',
+     'scheduled', now() + interval '1 day', 'postiz-post-1', true, 1, '{}', now(), now())`);
+  await expectRejection("Postiz scheduled state cannot assert publication time", () =>
+    db.query("UPDATE social_posts SET published_at = now() WHERE id = 9602"));
+  await db.query(`INSERT INTO social_posts
+    (id, workspace_id, connection_id, postiz_channel_id, created_by, approved_by, body, content_hash, idempotency_key,
+     status, scheduled_for, external_post_id, external_call_made, attempt_count, provider_settings, approved_at,
+     last_attempt_at, published_at, verified_at, last_reconciled_at)
+    VALUES (9603, 101, 9602, 9602, 1, 3, 'SQL published Postiz post', repeat('c', 64), 'sql-postiz-published',
+     'published', now() - interval '1 day', 'postiz-post-2', true, 1, '{}', now() - interval '2 days',
+     now() - interval '2 days', now(), now(), now())`);
+  await expectRejection("Postiz publication requires reconciliation evidence", () =>
+    db.query("UPDATE social_posts SET last_reconciled_at = NULL WHERE id = 9603"));
+  await db.query(`INSERT INTO postiz_webhook_tokens
+    (id, workspace_id, connection_id, token_hash, token_prefix, created_by)
+    VALUES (9602, 101, 9602, repeat('d', 64), 'sql-prefix', 1)`);
+  await db.query(`INSERT INTO postiz_webhook_events
+    (id, workspace_id, connection_id, token_id, external_post_id, payload, payload_hash)
+    VALUES (9602, 101, 9602, 9602, 'postiz-post-1', '{"postId":"postiz-post-1"}', repeat('e', 64))`);
+  await expectRejection("Postiz webhook payload hash is idempotent", () => db.query(`INSERT INTO postiz_webhook_events
+    (workspace_id, connection_id, token_id, payload, payload_hash)
+    VALUES (101, 9602, 9602, '{"postId":"postiz-post-1"}', repeat('e', 64))`));
+  const webhookBinding = await db.query(`SELECT workspace_id, connection_id, token_id FROM discover_postiz_webhook_token(repeat('d', 64))`);
+  assert.deepEqual(webhookBinding.rows, [{ workspace_id: 101, connection_id: 9602, token_id: 9602 }]);
+  await db.query(`INSERT INTO social_metric_observations
+    (workspace_id, connection_id, channel_id, social_post_id, scope_type, scope_id, metric_date, metric_key, metric_value, payload_hash, observed_at)
+    VALUES
+      (101, 9602, 9602, NULL, 'channel', 'postiz-integration-1', '2026-11-30', 'Followers', 1250, repeat('f', 64), now()),
+      (101, 9602, 9602, 9603, 'post', 'postiz-post-2', '2026-12-01', 'Likes', 12, repeat('a', 64), now())`);
+  await expectRejection("channel metrics require a channel scope", () => db.query(`INSERT INTO social_metric_observations
+    (workspace_id, connection_id, channel_id, scope_type, scope_id, metric_date, metric_key, metric_value, payload_hash, observed_at)
+    VALUES (101, 9602, NULL, 'channel', 'postiz-integration-1', '2026-12-01', 'Invalid', 1, repeat('b', 64), now())`));
+  results.push("Postiz lifecycle, webhook discovery, idempotent receipts, and separate metric observations");
+
   await db.query(`INSERT INTO scheduled_jobs
     (id, workspace_id, created_by, name, kind, frequency, next_run_at, config)
     VALUES (9701, 101, 1, 'SQL evidence report', 'performance_report', 'weekly', now() + interval '1 day', '{"lookbackDays":30,"freshnessHours":48}')`);
@@ -805,14 +848,17 @@ try {
   results.push("Jev evaluations preserve reviewed labels, paired option-order evidence, and immutable scored snapshots");
 
   await db.query("SELECT set_config('app.workspace_id', '202', false)");
-  for (const table of ["social_posts", "social_inbox_items"]) {
+  for (const table of ["social_posts", "social_inbox_items", "postiz_channels", "postiz_webhook_tokens", "postiz_webhook_events", "social_metric_observations"]) {
     const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
     assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one social rows`);
   }
   await expectRejection("social cross-tenant INSERT blocked", () => db.query(`INSERT INTO social_posts
     (workspace_id, connection_id, created_by, body, content_hash, idempotency_key)
     VALUES (101, 9601, 1, 'Cross tenant social post', repeat('f', 64), 'sql-social-cross-tenant')`));
-  results.push("both social tables enforce forced tenant reads and writes");
+  await expectRejection("Postiz channel cross-tenant INSERT blocked", () => db.query(`INSERT INTO postiz_channels
+    (workspace_id, connection_id, external_integration_id, identifier, display_name, payload_hash, last_synced_at)
+    VALUES (101, 9602, 'cross-tenant-channel', 'x', 'Cross Tenant', repeat('f', 64), now())`));
+  results.push("all six social and Postiz tables enforce forced tenant reads and writes");
   for (const table of ["report_runs", "notification_preferences", "report_deliveries"]) {
     const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
     assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant one reporting rows`);
@@ -898,12 +944,12 @@ try {
 
   const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
     WHERE schemaname = 'public' ORDER BY tablename`);
-  assert.equal(tables.rows.length, 104);
+  assert.equal(tables.rows.length, 108);
   assert.ok(tables.rows.every((table) => table.rowsecurity));
   const forced = await db.query(`SELECT relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relforcerowsecurity`);
   assert.deepEqual(forced.rows, []);
-  results.push("104 tables with RLS enabled and forced");
+  results.push("108 tables with RLS enabled and forced");
 
   console.log(`PostgreSQL verification passed (${results.length} checks)`);
   for (const result of results) console.log(`  ✓ ${result}`);

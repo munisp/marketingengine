@@ -4,6 +4,9 @@ import {
   apiTokens,
   connections,
   intelligenceObservations,
+  postizChannels,
+  socialMetricObservations,
+  socialPosts,
   syncRuns,
   workspaceMemories,
 } from "@db/pg-schema";
@@ -57,6 +60,46 @@ export async function readPublicV1(input: {
     if (start) conditions.push(gte(intelligenceObservations.observedAt, new Date(`${start}T00:00:00.000Z`)));
     if (end) conditions.push(lt(intelligenceObservations.observedAt, new Date(Date.parse(`${end}T00:00:00.000Z`) + 86_400_000)));
     return db.select().from(intelligenceObservations).where(and(...conditions)).orderBy(desc(intelligenceObservations.observedAt), desc(intelligenceObservations.id)).limit(limit);
+  }
+  if (input.section === "postiz_channels") {
+    return db.select({
+      id: postizChannels.id,
+      connectionId: postizChannels.connectionId,
+      externalIntegrationId: postizChannels.externalIntegrationId,
+      identifier: postizChannels.identifier,
+      displayName: postizChannels.displayName,
+      profile: postizChannels.profile,
+      disabled: postizChannels.disabled,
+      rules: postizChannels.rules,
+      maxLength: postizChannels.maxLength,
+      lastSyncedAt: postizChannels.lastSyncedAt,
+      createdAt: postizChannels.createdAt,
+      updatedAt: postizChannels.updatedAt,
+    }).from(postizChannels).where(eq(postizChannels.workspaceId, input.workspaceId)).orderBy(postizChannels.displayName, postizChannels.id).limit(limit);
+  }
+  if (input.section === "social_posts") {
+    return db.select({
+      id: socialPosts.id,
+      connectionId: socialPosts.connectionId,
+      postizChannelId: socialPosts.postizChannelId,
+      creativeId: socialPosts.creativeId,
+      body: socialPosts.body,
+      linkUrl: socialPosts.linkUrl,
+      status: socialPosts.status,
+      scheduledFor: socialPosts.scheduledFor,
+      externalPostId: socialPosts.externalPostId,
+      externalCallMade: socialPosts.externalCallMade,
+      attemptCount: socialPosts.attemptCount,
+      publicationUrl: socialPosts.publicationUrl,
+      publishedAt: socialPosts.publishedAt,
+      verifiedAt: socialPosts.verifiedAt,
+      lastReconciledAt: socialPosts.lastReconciledAt,
+      error: socialPosts.error,
+      createdAt: socialPosts.createdAt,
+    }).from(socialPosts).where(eq(socialPosts.workspaceId, input.workspaceId)).orderBy(desc(socialPosts.createdAt), desc(socialPosts.id)).limit(limit);
+  }
+  if (input.section === "social_metrics") {
+    return db.select().from(socialMetricObservations).where(eq(socialMetricObservations.workspaceId, input.workspaceId)).orderBy(desc(socialMetricObservations.metricDate), desc(socialMetricObservations.id)).limit(limit);
   }
   if (input.section === "memory") {
     const visibility = input.userId

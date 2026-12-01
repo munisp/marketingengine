@@ -1,6 +1,6 @@
 export const PUBLIC_API_VERSION = "2026-12-01" as const;
 
-export type PublicApiSection = "capabilities" | "connections" | "syncs" | "observations" | "memory" | "analytics";
+export type PublicApiSection = "capabilities" | "connections" | "syncs" | "observations" | "memory" | "analytics" | "postiz_channels" | "social_posts" | "social_metrics";
 
 export const firstPartyPlugins = [
   {
@@ -26,6 +26,14 @@ export const firstPartyPlugins = [
     description: "Inspectable, tenant-scoped memory records; no hidden vector store or implicit writes.",
     scopes: ["analytics:read"],
     tools: ["workspace.recall"],
+  },
+  {
+    key: "postiz-readonly",
+    name: "Postiz Read Only",
+    version: "1.0.0",
+    description: "Discovered channels, approval-gated post states and dated provider observations; no upload, scheduling, publishing or deletion tools.",
+    scopes: ["analytics:read"],
+    tools: ["postiz.list_channels", "social.list_posts", "social.list_metrics"],
   },
   {
     key: "slack-readonly",

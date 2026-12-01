@@ -35,6 +35,7 @@ import {
 } from "./providers/tenant";
 import { getDb } from "./queries/connection";
 import { connectorCapabilities } from "@contracts/catalog";
+import { normalizePostizBaseUrl, POSTIZ_CLOUD_API_BASE } from "@contracts/postiz";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const connectionInput = workspaceInput.extend({
@@ -140,6 +141,9 @@ export const connectivityRouter = createRouter({
           typeof connection.config?.shop === "string"
             ? connection.config.shop
             : null,
+        postizBaseUrl: connection.provider === "postiz" && typeof connection.config?.baseUrl === "string"
+          ? connection.config.baseUrl
+          : null,
         credential: credentials.get(connection.id) ?? null,
         oauthSupported: (["google_ads", "meta"] as string[]).includes(
           connection.provider
@@ -172,6 +176,7 @@ export const connectivityRouter = createRouter({
         credential: z.string().trim().min(8).max(16_384),
         credentialKind: z.enum(["api_key", "access_token"]),
         shop: z.string().trim().max(255).optional(),
+        postizBaseUrl: z.string().trim().max(500).optional(),
         fromEmail: z.string().trim().email().max(320).optional(),
         inboundEmail: z.string().trim().email().max(320).optional(),
         webhookSecret: z.string().trim().min(8).max(4096).optional(),
@@ -197,6 +202,14 @@ export const connectivityRouter = createRouter({
             code: "BAD_REQUEST",
             message: "Facebook Page publishing requires a Page access token",
           });
+      }
+      let postizBaseUrl: string | null = null;
+      if (input.provider === "postiz") {
+        try {
+          postizBaseUrl = normalizePostizBaseUrl(input.postizBaseUrl ?? POSTIZ_CLOUD_API_BASE);
+        } catch (error) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Invalid Postiz API base URL" });
+        }
       }
       if (input.provider === "ga4") {
         if (!input.externalAccountId || !/^\d{1,20}$/.test(input.externalAccountId))
@@ -227,10 +240,11 @@ export const connectivityRouter = createRouter({
           accountName: input.accountName,
           externalAccountId: input.externalAccountId || null,
           status: "action_required",
-          access: input.provider === "meta_page" ? "write" : "read",
+          access: input.provider === "meta_page" || input.provider === "postiz" ? "write" : "read",
           config: {
             credentialStatus: "tenant_owned_encrypted",
             ...(input.shop ? { shop: input.shop } : {}),
+            ...(postizBaseUrl ? { baseUrl: postizBaseUrl, postizCredentialKind: input.credentialKind } : {}),
             ...(input.fromEmail ? { fromEmail: input.fromEmail.toLowerCase() } : {}),
             ...(input.inboundEmail ? { inboundEmail: input.inboundEmail.toLowerCase() } : {}),
             webhookSigningConfigured: Boolean(input.webhookSecret || input.appSecret),
