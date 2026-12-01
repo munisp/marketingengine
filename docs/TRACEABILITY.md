@@ -57,6 +57,8 @@ All decision runs are tenant-isolated and idempotent. No policy offers autonomou
 
 ## Graphed workflow coverage
 
+This table records the original workflow-oriented mapping. The [current Graphed feature comparison and gap analysis](GRAPHED_GAP_ANALYSIS.md), assessed on 2026-12-01 against official Graphed product, agent-setup, tools, MCP, skills, pricing, and legal pages, is the authoritative broader comparison. It covers 44 areas—including managed pipelines, CLI/MCP/SDK, the 263-tool router, runtime projects, managed Postgres/storage, plugins, Slack, ad-spy, AI visibility, tenancy, lifecycle, commercial models, and verification—and gives each gap a priority and next action.
+
 | Graphed capability/workflow | Product mapping | Status |
 | --- | --- | --- |
 | Analytics dashboard | Multi-chart dashboards, schema discovery, inclusive periods, comparisons, published embeds | Implemented |
@@ -120,7 +122,7 @@ The premium-transport workflow keeps quoted, confirmed, completed, cancelled/ref
 
 The platform's commercial goal is implemented as an evidence workflow, not a promise that software automatically creates demand.
 
-| Requested capability / recommendation | Product implementation | Status |
+| Requested capability / recommendation | Product implementation | Status / remaining acceptance |
 | --- | --- | --- |
 | No upfront fee; percentage of generated revenue | Versioned commercial agreements charge an agreed percentage only of eligible, platform-attributed revenue actually collected; advertising spend remains separate | Implemented locally; legal/tax and real billing acceptance required |
 | Honest acquisition claims | High-intent demand capture, selective demand creation, response ownership, referrals, permissioned retention, capacity and collected-contribution guidance; explicit no-guarantee language | Implemented |
