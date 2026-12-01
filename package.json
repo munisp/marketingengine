@@ -102,7 +102,7 @@
     "@electric-sql/pglite": "^0.6.1",
     "@electric-sql/pglite-socket": "^0.3.1",
     "@eslint/js": "^9.39.1",
-    "@hono/vite-dev-server": "^0.19.0",
+    "@hono/vite-dev-server": "^0.26.1",
     "@types/node": "^24.10.1",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.2.5",
