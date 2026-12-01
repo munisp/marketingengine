@@ -20,6 +20,8 @@ const Data = lazy(() => import("@/pages/Data"));
 const Dashboards = lazy(() => import("@/pages/Dashboards"));
 const Automations = lazy(() => import("@/pages/Automations"));
 const Operations = lazy(() => import("@/pages/Operations"));
+const Intelligence = lazy(() => import("@/pages/Intelligence"));
+const Platform = lazy(() => import("@/pages/Platform"));
 const Acquisition = lazy(() => import("@/pages/Acquisition"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const Embed = lazy(() => import("@/pages/Embed"));
@@ -49,6 +51,8 @@ export default function App() {
           <Route path="dashboards" element={<Dashboards />} />
           <Route path="automations" element={<Automations />} />
           <Route path="operations" element={<Operations />} />
+          <Route path="intelligence" element={<Intelligence />} />
+          <Route path="platform" element={<Platform />} />
           <Route path="acquisition" element={<Acquisition />} />
           <Route path="settings" element={<Settings />} />
         </Route>

@@ -18,7 +18,7 @@ export async function authenticateBearer(header: string | undefined, workspaceId
   const row = await withSystemTransaction(null, () => (
     findApiTokenRecord(hashToken(token), workspaceId)
   ));
-  if (!row || !row.scopes.includes(scope)) return null;
+  if (!row || !row.scopes?.includes(scope)) return null;
   if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) return null;
   return row;
 }

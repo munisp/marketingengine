@@ -34,6 +34,7 @@ import {
   testTenantConnection,
 } from "./providers/tenant";
 import { getDb } from "./queries/connection";
+import { connectorCapabilities } from "@contracts/catalog";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const connectionInput = workspaceInput.extend({
@@ -147,6 +148,7 @@ export const connectivityRouter = createRouter({
           directCredentialProviders as readonly string[]
         ).includes(connection.provider),
       })),
+      connectorCapabilities,
       syncRuns: runs,
       deadLetters: deadLetters.map(row => ({ ...row, payload: undefined })),
       jobs,
@@ -195,6 +197,12 @@ export const connectivityRouter = createRouter({
             code: "BAD_REQUEST",
             message: "Facebook Page publishing requires a Page access token",
           });
+      }
+      if (input.provider === "ga4") {
+        if (!input.externalAccountId || !/^\d{1,20}$/.test(input.externalAccountId))
+          throw new TRPCError({ code: "BAD_REQUEST", message: "GA4 requires the numeric property ID" });
+        if (input.credentialKind !== "access_token")
+          throw new TRPCError({ code: "BAD_REQUEST", message: "GA4 synchronization requires an OAuth access token with Analytics Data API read access" });
       }
       if (input.provider === "resend" && !input.fromEmail)
         throw new TRPCError({

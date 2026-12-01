@@ -21,6 +21,8 @@ import {
   MessagesSquare,
   Network,
   Palette,
+  Puzzle,
+  ScanSearch,
   Settings2,
   Search,
   Send,
@@ -53,6 +55,8 @@ const navigation = [
   { to: "/dashboards", label: "Dashboards", icon: BarChart3 },
   { to: "/automations", label: "Kimi & automations", icon: Sparkles },
   { to: "/operations", label: "Operations & connectors", icon: Network },
+  { to: "/intelligence", label: "Intelligence & enrichment", icon: ScanSearch },
+  { to: "/platform", label: "Memory, plugins & runtime", icon: Puzzle },
   { to: "/acquisition", label: "Acquisition & CRM", icon: UsersRound },
   { to: "/settings", label: "Workspace settings", icon: Settings2 },
 ];

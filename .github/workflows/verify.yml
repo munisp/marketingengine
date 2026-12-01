@@ -2,7 +2,7 @@ name: verify
 
 on:
   push:
-    branches: [main]
+    branches: [main, "release/**"]
   pull_request:
   workflow_dispatch:
 
@@ -96,7 +96,24 @@ jobs:
           chmod +x kubectl
           sudo mv kubectl /usr/local/bin/kubectl
       - run: kubectl kustomize deploy > /tmp/marketing-rendered.yaml
-      - run: kubectl apply --dry-run=client --validate=false -f /tmp/marketing-rendered.yaml
+      - name: Validate rendered manifests offline
+        run: |
+          python - <<'PY'
+          import yaml
+
+          with open('/tmp/marketing-rendered.yaml', encoding='utf-8') as rendered:
+              documents = [document for document in yaml.safe_load_all(rendered) if document]
+          assert documents, 'Kustomize produced no Kubernetes documents'
+          assert all(
+              isinstance(document, dict)
+              and document.get('apiVersion')
+              and document.get('kind')
+              and isinstance(document.get('metadata'), dict)
+              and document['metadata'].get('name')
+              for document in documents
+          ), 'Every rendered resource requires apiVersion, kind, and metadata.name'
+          print(f'Validated {len(documents)} rendered Kubernetes documents offline')
+          PY
 
   secret-scan:
     runs-on: ubuntu-latest

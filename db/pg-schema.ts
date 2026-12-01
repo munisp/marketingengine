@@ -423,7 +423,16 @@ export const toolRuns = pgTable(
     output: jsonb("output").$type<Record<string, unknown>>(),
     externalRunId: varchar("external_run_id", { length: 255 }),
     externalCallMade: boolean("external_call_made").notNull().default(false),
-    cost: money("cost"),
+    cost: decimal("cost", { precision: 16, scale: 2 }),
+    costSemantics: varchar("cost_semantics", { length: 30 }).$type<"unpriced" | "estimated" | "provider_reported" | "platform_charge" | "mixed">().notNull().default("unpriced"),
+    estimatedCost: decimal("estimated_cost", { precision: 20, scale: 8 }),
+    providerReportedCost: decimal("provider_reported_cost", { precision: 20, scale: 8 }),
+    platformCharge: decimal("platform_charge", { precision: 20, scale: 8 }),
+    costCurrency: varchar("cost_currency", { length: 3 }),
+    pricingEvidence: jsonb("pricing_evidence").$type<Record<string, unknown>>().notNull().default({}),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),
+    requestHash: varchar("request_hash", { length: 64 }),
+    idempotencyKey: varchar("idempotency_key", { length: 255 }),
     createdAt: createdAt(),
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
@@ -463,6 +472,7 @@ export const scheduledJobs = pgTable(
         | "creative_review"
         | "seo_audit"
         | "performance_report"
+        | "intelligence_observation"
       >()
       .notNull(),
     frequency: varchar("frequency", { length: 20 })
@@ -1992,6 +2002,7 @@ export const automationRuns = pgTable(
         | "creative_review"
         | "seo_audit"
         | "performance_report"
+        | "intelligence_observation"
       >()
       .notNull(),
     status: varchar("status", { length: 20 })
@@ -3334,3 +3345,132 @@ export const workspaceLifecycleRequests = pgTable(
 );
 
 export type WorkspaceLifecycleRequest = typeof workspaceLifecycleRequests.$inferSelect;
+
+// Governed interoperability, dated intelligence, collaboration and runtime control planes.
+export const intelligenceObservations = pgTable(
+  "intelligence_observations",
+  {
+    id: id(),
+    workspaceId: tenantId(),
+    kind: varchar("kind", { length: 30 }).$type<"competitor_ad" | "ai_visibility" | "competitive_seo">().notNull(),
+    subject: varchar("subject", { length: 500 }).notNull(),
+    source: varchar("source", { length: 80 }).notNull(),
+    sourceReference: varchar("source_reference", { length: 500 }).notNull(),
+    observedAt: timestamp("observed_at", { withTimezone: true }).notNull(),
+    query: text("query"),
+    metrics: jsonb("metrics").$type<Record<string, unknown>>().notNull().default({}),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}),
+    evidenceHash: varchar("evidence_hash", { length: 64 }).notNull(),
+    externalCallMade: boolean("external_call_made").notNull().default(false),
+    importedBy: optionalUserId("imported_by"),
+    createdAt: createdAt(),
+  },
+  table => [
+    uniqueIndex("intelligence_observation_workspace_id").on(table.workspaceId, table.id),
+    uniqueIndex("intelligence_observation_dedup").on(table.workspaceId, table.kind, table.source, table.sourceReference),
+    index("intelligence_observation_workspace_kind_observed").on(table.workspaceId, table.kind, table.observedAt, table.id),
+    index("intelligence_observation_workspace_subject").on(table.workspaceId, table.subject, table.observedAt),
+  ]
+);
+
+export const enrichmentGrids = pgTable(
+  "enrichment_grids",
+  {
+    id: id(), workspaceId: tenantId(), name: varchar("name", { length: 180 }).notNull(),
+    columns: jsonb("columns").$type<Array<{ key: string; label: string; source: "manual" | "apollo"; prompt?: string }>>().notNull(),
+    status: varchar("status", { length: 20 }).$type<"active" | "archived">().notNull().default("active"),
+    createdBy: userId("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+  },
+  table => [uniqueIndex("enrichment_grid_workspace_id").on(table.workspaceId, table.id), uniqueIndex("enrichment_grid_workspace_name").on(table.workspaceId, table.name)]
+);
+
+export const enrichmentValues = pgTable(
+  "enrichment_values",
+  {
+    id: id(), workspaceId: tenantId(), gridId: bigint("grid_id", { mode: "number" }).notNull(),
+    prospectId: bigint("prospect_id", { mode: "number" }).notNull(), columnKey: varchar("column_key", { length: 80 }).notNull(),
+    value: jsonb("value").$type<unknown>(), status: varchar("status", { length: 20 }).$type<"empty" | "queued" | "completed" | "blocked" | "failed" | "suppressed">().notNull().default("empty"),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}), updatedBy: optionalUserId("updated_by"), updatedAt: updatedAt(),
+  },
+  table => [
+    uniqueIndex("enrichment_value_workspace_id").on(table.workspaceId, table.id),
+    uniqueIndex("enrichment_value_coordinate").on(table.workspaceId, table.gridId, table.prospectId, table.columnKey),
+    index("enrichment_value_workspace_grid").on(table.workspaceId, table.gridId, table.prospectId, table.columnKey),
+  ]
+);
+
+export const workspaceMemories = pgTable(
+  "workspace_memories",
+  {
+    id: id(), workspaceId: tenantId(), memoryKey: varchar("memory_key", { length: 120 }).notNull(),
+    content: text("content").notNull(), source: varchar("source", { length: 40 }).$type<"manual" | "slack" | "mcp" | "observation" | "workflow">().notNull(),
+    sourceReference: varchar("source_reference", { length: 500 }), visibility: varchar("visibility", { length: 20 }).$type<"workspace" | "private">().notNull().default("workspace"),
+    createdBy: optionalUserId("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+  },
+  table => [uniqueIndex("workspace_memory_workspace_id").on(table.workspaceId, table.id), uniqueIndex("workspace_memory_workspace_key").on(table.workspaceId, table.memoryKey), index("workspace_memory_workspace_updated").on(table.workspaceId, table.updatedAt, table.id)]
+);
+
+export const creativeBatches = pgTable(
+  "creative_batches",
+  {
+    id: id(), workspaceId: tenantId(), name: varchar("name", { length: 180 }).notNull(),
+    sourceAssetKeys: jsonb("source_asset_keys").$type<string[]>().notNull(), variations: integer("variations").notNull(),
+    status: varchar("status", { length: 20 }).$type<"draft" | "ready" | "blocked" | "completed">().notNull().default("draft"),
+    transcript: text("transcript"), qaResult: jsonb("qa_result").$type<Record<string, unknown>>().notNull().default({}),
+    externalCallMade: boolean("external_call_made").notNull().default(false), createdBy: userId("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+  },
+  table => [uniqueIndex("creative_batch_workspace_id").on(table.workspaceId, table.id), index("creative_batch_workspace_created").on(table.workspaceId, table.createdAt, table.id)]
+);
+
+export const pluginInstallations = pgTable(
+  "plugin_installations",
+  {
+    id: id(), workspaceId: tenantId(), pluginKey: varchar("plugin_key", { length: 80 }).notNull(), version: varchar("version", { length: 30 }).notNull(),
+    manifestHash: varchar("manifest_hash", { length: 64 }).notNull(), scopes: jsonb("scopes").$type<string[]>().notNull(),
+    status: varchar("status", { length: 20 }).$type<"enabled" | "disabled">().notNull().default("enabled"), installedBy: userId("installed_by"),
+    installedAt: timestamp("installed_at", { withTimezone: true }).notNull().defaultNow(), updatedAt: updatedAt(), externalAccountId: varchar("external_account_id", { length: 255 }),
+  },
+  table => [uniqueIndex("plugin_installation_workspace_id").on(table.workspaceId, table.id), uniqueIndex("plugin_installation_workspace_key").on(table.workspaceId, table.pluginKey)]
+);
+
+export const runtimeDeployments = pgTable(
+  "runtime_deployments",
+  {
+    id: id(), workspaceId: tenantId(), templateKey: varchar("template_key", { length: 80 }).notNull(), version: varchar("version", { length: 30 }).notNull(),
+    manifestHash: varchar("manifest_hash", { length: 64 }).notNull(), configuration: jsonb("configuration").$type<Record<string, unknown>>().notNull().default({}),
+    status: varchar("status", { length: 30 }).$type<"planned" | "blocked" | "ready" | "failed" | "stopped">().notNull().default("planned"),
+    sandboxPolicy: jsonb("sandbox_policy").$type<Record<string, unknown>>().notNull(), externalCallMade: boolean("external_call_made").notNull().default(false),
+    requestedBy: userId("requested_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+  },
+  table => [uniqueIndex("runtime_deployment_workspace_id").on(table.workspaceId, table.id), index("runtime_deployment_workspace_created").on(table.workspaceId, table.createdAt, table.id)]
+);
+
+export const managedResources = pgTable(
+  "managed_resources",
+  {
+    id: id(), workspaceId: tenantId(), kind: varchar("kind", { length: 30 }).$type<"postgres" | "object_storage" | "runtime" | "warehouse">().notNull(),
+    name: varchar("name", { length: 120 }).notNull(), desiredState: jsonb("desired_state").$type<Record<string, unknown>>().notNull(),
+    observedState: jsonb("observed_state").$type<Record<string, unknown>>().notNull().default({}),
+    status: varchar("status", { length: 30 }).$type<"requested" | "provisioning" | "ready" | "action_required" | "failed" | "decommissioned">().notNull().default("requested"),
+    externalReference: varchar("external_reference", { length: 255 }), createdBy: userId("created_by"), createdAt: createdAt(), updatedAt: updatedAt(),
+  },
+  table => [uniqueIndex("managed_resource_workspace_id").on(table.workspaceId, table.id), uniqueIndex("managed_resource_workspace_kind_name").on(table.workspaceId, table.kind, table.name)]
+);
+
+export const collaborationQueries = pgTable(
+  "collaboration_queries",
+  {
+    id: id(), workspaceId: tenantId(), channel: varchar("channel", { length: 20 }).$type<"slack" | "mcp" | "cli">().notNull(),
+    externalActorHash: varchar("external_actor_hash", { length: 64 }).notNull(), query: text("query").notNull(), response: text("response").notNull(),
+    evidence: jsonb("evidence").$type<Record<string, unknown>>().notNull().default({}), createdAt: createdAt(),
+  },
+  table => [uniqueIndex("collaboration_query_workspace_id").on(table.workspaceId, table.id), index("collaboration_query_workspace_created").on(table.workspaceId, table.createdAt, table.id)]
+);
+
+export type IntelligenceObservation = typeof intelligenceObservations.$inferSelect;
+export type EnrichmentGrid = typeof enrichmentGrids.$inferSelect;
+export type WorkspaceMemory = typeof workspaceMemories.$inferSelect;
+export type CreativeBatch = typeof creativeBatches.$inferSelect;
+export type PluginInstallation = typeof pluginInstallations.$inferSelect;
+export type RuntimeDeployment = typeof runtimeDeployments.$inferSelect;
+export type ManagedResource = typeof managedResources.$inferSelect;

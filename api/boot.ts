@@ -16,6 +16,8 @@ import { connectivityRoutes } from "./routes/connectivity";
 import { acquisitionRoutes } from "./routes/acquisition";
 import { messagingRoutes } from "./routes/messaging";
 import { socialRoutes } from "./routes/social";
+import { publicV1Routes } from "./routes/public-v1";
+import { collaborationRoutes } from "./routes/collaboration";
 import { getPostgresPool } from "./queries/connection";
 
 const app = new Hono<{ Bindings: HttpBindings }>();
@@ -82,6 +84,8 @@ app.route("/api/connections", connectivityRoutes);
 app.route("/api/acquisition", acquisitionRoutes);
 app.route("/api/messaging", messagingRoutes);
 app.route("/api/social", socialRoutes);
+app.route("/api/v1", publicV1Routes);
+app.route("/api/collaboration", collaborationRoutes);
 app.use("/api/trpc/*", async (c) => {
   return fetchRequestHandler({
     endpoint: "/api/trpc",

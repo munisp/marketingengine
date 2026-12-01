@@ -1,4 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { campaigns, connections, dashboards, toolRuns } from "@db/pg-schema";
@@ -54,11 +55,27 @@ export const toolRouter = createRouter({
     workspaceId: z.number().int().positive(),
     toolName: z.string().min(3).max(140),
     input: z.record(z.string(), z.unknown()).default({}),
+    idempotencyKey: z.string().trim().min(8).max(255).regex(/^[A-Za-z0-9_.:-]+$/).optional(),
+    estimate: z.object({
+      amount: z.number().nonnegative().max(1_000_000_000),
+      currency: z.string().regex(/^[A-Z]{3}$/),
+      basis: z.string().trim().min(10).max(1000),
+      source: z.string().trim().min(3).max(500),
+    }).optional(),
   })).mutation(async ({ ctx, input }) => {
     const definition = toolCatalog.find((tool) => tool.name === input.toolName);
     if (!definition) throw new TRPCError({ code: "NOT_FOUND", message: "Unknown tool" });
     if (definition.writes) await assertWorkspaceWrite(ctx, input.workspaceId);
     else await assertWorkspaceRead(ctx, input.workspaceId);
+    const requestHash = createHash("sha256").update(JSON.stringify({ toolName: input.toolName, input: input.input, estimate: input.estimate ?? null })).digest("hex");
+    if (input.idempotencyKey) {
+      const existing = await getDb().query.toolRuns.findFirst({ where: and(eq(toolRuns.workspaceId, input.workspaceId), eq(toolRuns.idempotencyKey, input.idempotencyKey)) });
+      if (existing) {
+        if (existing.requestHash !== requestHash || existing.toolName !== input.toolName)
+          throw new TRPCError({ code: "CONFLICT", message: "This idempotency key was already used for different tool input" });
+        return { id: existing.id, status: existing.status, output: existing.output ?? {}, externalCallMade: existing.externalCallMade, externalRunId: existing.externalRunId, idempotent: true, cost: { semantics: existing.costSemantics, currency: existing.costCurrency } };
+      }
+    }
 
     let status: "completed" | "blocked" | "failed" = "completed";
     let output: Record<string, unknown>;
@@ -180,10 +197,19 @@ export const toolRouter = createRouter({
       output,
       externalRunId,
       externalCallMade,
-      cost: "0",
+      cost: null,
+      costSemantics: input.estimate ? "estimated" : "unpriced",
+      estimatedCost: input.estimate ? String(input.estimate.amount) : null,
+      providerReportedCost: null,
+      platformCharge: null,
+      costCurrency: input.estimate?.currency,
+      pricingEvidence: input.estimate ? { basis: input.estimate.basis, source: input.estimate.source, providerReported: false } : {},
+      evidence: { requestHash, providerAcceptance: status === "completed" && externalCallMade, arbitrarySql: false },
+      requestHash,
+      idempotencyKey: input.idempotencyKey ?? null,
       completedAt: new Date(),
     }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: `tool.${status}`, entityType: "tool_run", entityId: id, metadata: { toolName: input.toolName, externalCallMade } });
-    return { id, status, output, externalCallMade, externalRunId };
+    return { id, status, output, externalCallMade, externalRunId, idempotent: false, cost: { semantics: input.estimate ? "estimated" : "unpriced", estimated: input.estimate ?? null, providerReported: null, platformCharge: null } };
   }),
 });

@@ -24,6 +24,43 @@ export const connectorCatalog: ConnectorDefinition[] = [
   { provider: "clickhouse", name: "ClickHouse", category: "warehouse", description: "External analytical warehouse for high-volume event data.", implementation: "credential_adapter", entities: ["tables", "columns", "views"] },
 ];
 
+export type ConnectorCapability = ConnectorDefinition & {
+  syncImplementation: "managed_incremental" | "dedicated_workflow" | "import_only" | "not_implemented";
+  normalizedEntities: string[];
+  requiredPermission: string;
+  providerAcceptance: "not_verified_by_this_release";
+};
+
+const managedConnectorEntities: Record<string, string[]> = {
+  ga4: ["daily_channel_metrics", "landing_page_metrics"],
+  stripe: ["payment_intents", "charges", "balance_transactions"],
+  shopify: ["orders", "refunds"],
+  hubspot: ["contacts"],
+};
+
+/** Capability truth is deliberately separate from the broader integration catalogue. */
+export const connectorCapabilities: ConnectorCapability[] = connectorCatalog.map(connector => ({
+  ...connector,
+  syncImplementation: managedConnectorEntities[connector.provider]
+    ? "managed_incremental"
+    : connector.provider === "csv" || connector.provider === "rest"
+      ? "import_only"
+      : connector.provider === "search_console"
+        ? "dedicated_workflow"
+        : "not_implemented",
+  normalizedEntities: managedConnectorEntities[connector.provider] ?? [],
+  requiredPermission: connector.provider === "ga4"
+    ? "Google Analytics Data API read access and a numeric GA4 property ID"
+    : connector.provider === "shopify"
+      ? "read_orders on the exact myshopify.com shop"
+      : connector.provider === "stripe"
+        ? "Read access to PaymentIntents, Charges and Balance Transactions"
+        : connector.provider === "hubspot"
+          ? "Read access to CRM contacts"
+          : "No managed sync permission is claimed for this catalogue entry",
+  providerAcceptance: "not_verified_by_this_release",
+}));
+
 export type ToolDefinition = {
   provider: string;
   name: string;

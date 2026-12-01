@@ -5,12 +5,12 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { apiTokens } from "@db/pg-schema";
 import { costRowSchema } from "@contracts/costs";
-import { warehouseSchema } from "@contracts/catalog";
 import { toUtcDate } from "@contracts/analytics";
+import { withPublicApiTransaction } from "../public-v1";
+import type { PublicApiSection } from "@contracts/runtime-catalog";
 import { ingestMetricRows } from "../ingestion";
 import { ingestCostRows } from "../cost-ingestion";
 import { authenticateBearer } from "../token-auth";
-import { getAnalytics } from "../analytics";
 import { getDb, withTenantTransaction } from "../queries/connection";
 
 const calendarDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
@@ -117,12 +117,17 @@ ingestionRoutes.post("/mcp", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.b
   const request = parsed.data;
   const reply = (result: unknown) => c.json({ jsonrpc: "2.0", id: request.id, result });
   if (request.method === "initialize") {
-    return reply({ protocolVersion: "2025-03-26", serverInfo: { name: "marketing-engine", version: "1.0.0" }, capabilities: { tools: {} } });
+    return reply({ protocolVersion: "2025-03-26", serverInfo: { name: "marketing-engine", version: "1.1.0" }, capabilities: { tools: {} } });
   }
   if (request.method === "tools/list") {
     return reply({ tools: [
       { name: "warehouse.explore_schema", description: "List normalized warehouse tables and columns", inputSchema: { type: "object", properties: { workspaceId: { type: "number" } }, required: ["workspaceId"] } },
       { name: "warehouse.query", description: "Run a structured read-only analytics query", inputSchema: { type: "object", properties: { workspaceId: { type: "number" }, start: { type: "string" }, end: { type: "string" } }, required: ["workspaceId", "start", "end"] } },
+      { name: "warehouse.list_sync_runs", description: "List bounded connector sync evidence", inputSchema: { type: "object", properties: { workspaceId: { type: "number" }, limit: { type: "number" } }, required: ["workspaceId"] } },
+      { name: "warehouse.list_connections", description: "List redacted connection state and freshness", inputSchema: { type: "object", properties: { workspaceId: { type: "number" } }, required: ["workspaceId"] } },
+      { name: "platform.list_capabilities", description: "List implemented sync entities and stable public contracts", inputSchema: { type: "object", properties: { workspaceId: { type: "number" } }, required: ["workspaceId"] } },
+      { name: "intelligence.list_observations", description: "List dated competitor-ad, AI-visibility or competitive-SEO evidence", inputSchema: { type: "object", properties: { workspaceId: { type: "number" }, kind: { type: "string", enum: ["competitor_ad", "ai_visibility", "competitive_seo"] }, limit: { type: "number" } }, required: ["workspaceId"] } },
+      { name: "workspace.recall", description: "Read inspectable workspace memory without implicit writes", inputSchema: { type: "object", properties: { workspaceId: { type: "number" }, limit: { type: "number" } }, required: ["workspaceId"] } },
     ] });
   }
   if (request.method !== "tools/call") {
@@ -135,18 +140,31 @@ ingestionRoutes.post("/mcp", bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.b
   const workspaceId = typeof toolArguments.workspaceId === "number" ? toolArguments.workspaceId : 0;
   const token = await authenticateBearer(c.req.header("authorization"), workspaceId, "analytics:read");
   if (!token) return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32001, message: "Valid analytics:read token required" } }, 401);
-  return withTenantTransaction({ workspaceId, userId: token.userId }, async () => {
-    if (request.params.name === "warehouse.explore_schema") {
-      await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
-      return reply({ content: [{ type: "text", text: JSON.stringify({ tables: warehouseSchema, arbitrarySql: false }) }] });
-    }
-    if (request.params.name === "warehouse.query") {
-      const range = z.object({ start: calendarDate, end: calendarDate }).safeParse(toolArguments);
-      if (!range.success) return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "Valid start and end dates required" } }, 400);
-      const analytics = await getAnalytics({ workspaceId, start: range.data.start, end: range.data.end });
-      await getDb().update(apiTokens).set({ lastUsedAt: new Date() }).where(eq(apiTokens.id, token.id));
-      return reply({ content: [{ type: "text", text: JSON.stringify(analytics) }] });
-    }
-    return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "Unknown tool" } }, 404);
-  });
+  const toolSections: Record<string, PublicApiSection> = {
+    "warehouse.explore_schema": "capabilities",
+    "warehouse.query": "analytics",
+    "warehouse.list_sync_runs": "syncs",
+    "warehouse.list_connections": "connections",
+    "platform.list_capabilities": "capabilities",
+    "intelligence.list_observations": "observations",
+    "workspace.recall": "memory",
+  };
+  const toolName = typeof request.params.name === "string" ? request.params.name : "";
+  const section = toolSections[toolName];
+  if (!section) return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "Unknown tool" } }, 404);
+  if (toolArguments.kind !== undefined && (typeof toolArguments.kind !== "string" || !["competitor_ad", "ai_visibility", "competitive_seo"].includes(toolArguments.kind)))
+    return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "Unsupported observation kind" } }, 400);
+  if (toolArguments.limit !== undefined && (typeof toolArguments.limit !== "number" || !Number.isInteger(toolArguments.limit) || toolArguments.limit < 1 || toolArguments.limit > 100))
+    return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "limit must be an integer from 1 to 100" } }, 400);
+  const kind = toolArguments.kind as "competitor_ad" | "ai_visibility" | "competitive_seo" | undefined;
+  const limit = toolArguments.limit as number | undefined;
+  try {
+    return await withPublicApiTransaction({
+      workspaceId, userId: token.userId, tokenId: token.id, section, kind, limit,
+      start: typeof toolArguments.start === "string" ? toolArguments.start : undefined,
+      end: typeof toolArguments.end === "string" ? toolArguments.end : undefined,
+    }, result => reply({ content: [{ type: "text", text: JSON.stringify(result) }] }));
+  } catch (error) {
+    return c.json({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: error instanceof Error ? error.message : "Invalid tool arguments" } }, 400);
+  }
 });

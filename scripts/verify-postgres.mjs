@@ -851,6 +851,45 @@ try {
   results.push("workspace lifecycle retention, second-person, immutable request, and legal-hold constraints");
 
   await db.query("SELECT set_config('app.workspace_id', '202', false)");
+  await db.query(`INSERT INTO intelligence_observations
+    (id, workspace_id, kind, subject, source, source_reference, observed_at, evidence_hash, imported_by)
+    VALUES (990101, 202, 'ai_visibility', 'Example brand', 'manual', 'sql-ai-observation', now(), repeat('a', 64), 2)`);
+  await expectRejection("dated intelligence observations are immutable", () => db.query("UPDATE intelligence_observations SET subject = 'rewritten' WHERE id = 990101"));
+  const grid = await db.query(`INSERT INTO enrichment_grids (id, workspace_id, name, columns, created_by)
+    VALUES (990102, 202, 'SQL enrichment grid', '[{"key":"segment","label":"Segment","source":"manual"}]', 2) RETURNING id`);
+  const sqlProspect = await db.query(`INSERT INTO prospects
+    (workspace_id, owner_id, full_name, profile_url, engagement_type, source_url, permission_basis)
+    VALUES (202, 2, 'SQL Business Contact', 'https://example.com/sql-contact', 'manual', 'https://example.com/source', 'first_party_business') RETURNING id`);
+  await db.query(`INSERT INTO enrichment_values
+    (workspace_id, grid_id, prospect_id, column_key, value, status, updated_by)
+    VALUES (202, ${grid.rows[0].id}, ${sqlProspect.rows[0].id}, 'segment', '"commerce"', 'completed', 2)`);
+  await db.query(`INSERT INTO workspace_memories (id, workspace_id, memory_key, content, source, created_by)
+    VALUES (990103, 202, 'sql-memory', 'Inspectable tenant memory', 'manual', 2)`);
+  await db.query(`INSERT INTO creative_batches (id, workspace_id, name, source_asset_keys, variations, created_by)
+    VALUES (990104, 202, 'SQL creative batch', '["tenants/202/asset.mp4"]', 2, 2)`);
+  await db.query(`INSERT INTO plugin_installations (id, workspace_id, plugin_key, version, manifest_hash, scopes, installed_by)
+    VALUES (990105, 202, 'warehouse-readonly', '1.0.0', repeat('b', 64), '["analytics:read"]', 2)`);
+  await db.query(`INSERT INTO runtime_deployments (id, workspace_id, template_key, version, manifest_hash, sandbox_policy, requested_by)
+    VALUES (990106, 202, 'connector-sync', '1.0.0', repeat('c', 64), '{"network":"none","filesystem":"ephemeral"}', 2)`);
+  await db.query(`INSERT INTO managed_resources (id, workspace_id, kind, name, desired_state, created_by)
+    VALUES (990107, 202, 'postgres', 'SQL managed database', '{"size":"small"}', 2)`);
+  await db.query(`INSERT INTO collaboration_queries (id, workspace_id, channel, external_actor_hash, query, response)
+    VALUES (990108, 202, 'slack', repeat('d', 64), 'What changed?', 'No live provider claim is made.')`);
+  await expectRejection("collaboration query evidence is immutable", () => db.query("UPDATE collaboration_queries SET response = 'rewritten' WHERE id = 990108"));
+  await db.query(`INSERT INTO tool_runs (workspace_id, user_id, provider, tool_name, status, input)
+    VALUES (202, 2, 'Warehouse', 'warehouse.query', 'completed', '{}')`);
+  await expectRejection("estimated tool cost requires an estimate and currency", () => db.query(`INSERT INTO tool_runs
+    (workspace_id, user_id, provider, tool_name, status, input, cost_semantics)
+    VALUES (202, 2, 'Warehouse', 'warehouse.query', 'completed', '{}', 'estimated')`));
+  results.push("nine governed capability tables, immutable evidence and explicit unpriced tool runs");
+
+  await db.query("SELECT set_config('app.workspace_id', '101', false)");
+  for (const table of ["intelligence_observations", "enrichment_grids", "enrichment_values", "workspace_memories", "creative_batches", "plugin_installations", "runtime_deployments", "managed_resources", "collaboration_queries"]) {
+    const isolated = await db.query(`SELECT count(*)::integer AS count FROM ${table}`);
+    assert.equal(isolated.rows[0].count, 0, `${table} must hide tenant two rows`);
+  }
+  results.push("all nine governed capability tables enforce forced tenant reads");
+  await db.query("SELECT set_config('app.workspace_id', '202', false)");
   const lifecycleIsolation = await db.query("SELECT count(*)::integer AS count FROM workspace_lifecycle_requests WHERE workspace_id = 303");
   assert.equal(lifecycleIsolation.rows[0].count, 0);
   results.push("workspace lifecycle requests enforce forced tenant reads");
@@ -859,12 +898,12 @@ try {
 
   const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
     WHERE schemaname = 'public' ORDER BY tablename`);
-  assert.equal(tables.rows.length, 95);
+  assert.equal(tables.rows.length, 104);
   assert.ok(tables.rows.every((table) => table.rowsecurity));
   const forced = await db.query(`SELECT relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relforcerowsecurity`);
   assert.deepEqual(forced.rows, []);
-  results.push("95 tables with RLS enabled and forced");
+  results.push("104 tables with RLS enabled and forced");
 
   console.log(`PostgreSQL verification passed (${results.length} checks)`);
   for (const result of results) console.log(`  ✓ ${result}`);

@@ -43,6 +43,11 @@ This repository is an implementation candidate, not a claim that every external 
 - Device-local offline sales drafts with bounded storage, explicit idempotent synchronization, SHA-256 payload identity, advisory-lock retry serialization, immutable receipts, and conflict preservation. Unsynced drafts are not server data or report inputs.
 - Audited workspace export, retention/legal hold, immediate closure write blocking, second-person offboarding/purge, credential/token/schedule shutdown, eligible object cleanup, and preserved financial/reporting/evaluation evidence. Retained evidence is not complete erasure.
 - Dashboard builder, saved structured queries, tokenized embeds, scheduled internal jobs, and scoped API tokens.
+- Truthful connector capabilities with four managed incremental pipelines: GA4, Stripe, Shopify, and HubSpot. GA4 and Shopify include bounded pagination, cursor overlap, normalized idempotent records, dead letters, and source evidence; every provider remains explicitly unverified by this release.
+- Stable read-only API version `2026-12-01`, seven-tool MCP endpoint, typed JavaScript SDK, and read-only CLI over capabilities, connections, syncs, observations, memory, and analytics. Tokens require `analytics:read`; arbitrary SQL and internal identity IDs are not exposed.
+- Explicit tool-run cost and execution evidence separating unpriced, estimated, provider-reported, platform-charge, and mixed semantics. Unknown cost is SQL `NULL`, never a fabricated zero.
+- `/intelligence` provides immutable competitor-ad, AI-visibility, and competitive-SEO observations, deliberate one-call Kimi measurement, Meta Ad Library reads, recurring schedules, and flexible per-column manual/Apollo enrichment grids. Imports are not live-provider acceptance; competitive SEO remains blocked without a supported provider.
+- `/platform` provides signed read-only Slack collaboration, inspectable visibility-scoped workspace memory, owned-asset creative batch plans, deterministic transcript QA, four installable first-party plugins, reviewed runtime plans, and managed-resource desired state. Planning does not execute code or provision infrastructure.
 - Scheduled performance and revenue-evidence reports with bounded source aggregation, current/stale/no-source freshness, Markdown object storage, independent metadata/byte read-back, per-user notification preferences, separate in-app/Resend delivery evidence, and authenticated short-lived downloads. Report bytes and persistent signed URLs are never stored in PostgreSQL or source control.
 - Go TigerBeetle/Mojaloop ledger bridge, Rust DataFusion/Parquet query service, and Python Temporal/Flink/Spark/Ray/Sedona workers.
 - PostgreSQL migrations with forced RLS, composite tenant foreign keys, coarse-geo restrictions, and allocator-only Kubecost quarantine.
@@ -50,7 +55,7 @@ This repository is an implementation candidate, not a claim that every external 
 - Kafka fact contract, Delta/Parquet lakehouse jobs, ClickHouse deduplication contracts, Dapr components, APISIX/Keycloak configuration, and Kubernetes security policies.
 - Responsive PWA interface with route-level code splitting.
 
-See [Feature traceability](docs/TRACEABILITY.md) for video/Graphed coverage and explicit provider boundaries.
+See [Feature traceability](docs/TRACEABILITY.md) for video/Graphed workflow coverage and explicit provider boundaries, and the [extensive Graphed gap analysis](docs/GRAPHED_GAP_ANALYSIS.md) for the current 44-area comparison, packaging inconsistencies, and prioritized P0/P1/P2 roadmap. Full live Graphed parity is not claimed.
 
 ## Commercial promise and success-fee model
 
@@ -117,24 +122,26 @@ Responsibilities and fact contracts are detailed in [Architecture](docs/ARCHITEC
 
 ## Repository layout
 
-| Path | Purpose |
-| --- | --- |
-| `src/` | React product interface and PWA |
-| `api/` | Hono/tRPC application, analytics, ingestion, identity, approvals, storage |
-| `contracts/` | Shared connector, workflow, warehouse, and CSV contracts |
-| `db/` | The 95-table PostgreSQL/Drizzle application schema |
-| `deploy/postgres/` | PostgreSQL migrations, RLS, identity functions, and runtime grants |
-| `deploy/events/` | Versioned Kafka JSON Schema |
-| `deploy/clickhouse/` | Analytical tables |
-| `deploy/apisix/` | OIDC gateway declarative configuration |
-| `deploy/kubernetes/` | Workloads, services, ingress, and network policies |
-| `deploy/dapr/` | Scoped Kafka and Redis components |
-| `deploy/vendors/` | Vendor deployment profiles; reconcile with pinned charts before installation |
-| `services/ledger-go/` | TigerBeetle, Kafka, and Mojaloop service |
-| `services/query-rs/` | Allowlisted DataFusion queries over Parquet |
-| `services/analytics-py/` | Temporal, Flink, Spark, Delta, Ray, Sedona, and Kubecost workers |
-| `scripts/` | Repeatable PostgreSQL and deployment verification |
-| `docs/` | Architecture, deployment, security, parity, and accounting documentation |
+| Path                     | Purpose                                                                      |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `src/`                   | React product interface and PWA                                              |
+| `api/`                   | Hono/tRPC application, analytics, ingestion, identity, approvals, storage    |
+| `contracts/`             | Shared connector, workflow, warehouse, and CSV contracts                     |
+| `db/`                    | The 104-table PostgreSQL/Drizzle application schema                          |
+| `deploy/postgres/`       | PostgreSQL migrations, RLS, identity functions, and runtime grants           |
+| `deploy/events/`         | Versioned Kafka JSON Schema                                                  |
+| `deploy/clickhouse/`     | Analytical tables                                                            |
+| `deploy/apisix/`         | OIDC gateway declarative configuration                                       |
+| `deploy/kubernetes/`     | Workloads, services, ingress, and network policies                           |
+| `deploy/dapr/`           | Scoped Kafka and Redis components                                            |
+| `deploy/vendors/`        | Vendor deployment profiles; reconcile with pinned charts before installation |
+| `services/ledger-go/`    | TigerBeetle, Kafka, and Mojaloop service                                     |
+| `services/query-rs/`     | Allowlisted DataFusion queries over Parquet                                  |
+| `services/analytics-py/` | Temporal, Flink, Spark, Delta, Ray, Sedona, and Kubecost workers             |
+| `scripts/`               | Repeatable PostgreSQL and deployment verification                            |
+| `sdk/`                   | Typed, read-only JavaScript client for stable v1 API contracts               |
+| `bin/`                   | Read-only `marketing-engine` command-line interface                          |
+| `docs/`                  | Architecture, deployment, security, parity, and accounting documentation     |
 
 ## Local application
 
@@ -149,6 +156,41 @@ npm run dev
 ```
 
 The development server listens on `http://localhost:3000`. Do not commit `.env` or any credential. The application rejects non-PostgreSQL `DATABASE_URL` values; there is no MySQL fallback.
+
+### Stable read-only interfaces
+
+Create a workspace API token with only `analytics:read`. REST and MCP share API version `2026-12-01` and never expose arbitrary SQL.
+
+```bash
+export MARKETING_ENGINE_URL=http://localhost:3000
+export MARKETING_ENGINE_TOKEN='replace-with-a-workspace-token'
+
+# Read-only CLI
+node bin/marketing-engine.mjs capabilities --workspace 42
+node bin/marketing-engine.mjs observations --workspace 42 \
+  --kind ai_visibility --start 2026-11-01 --end 2026-11-30 --limit 20
+
+# Equivalent REST read
+curl -sS -H "Authorization: Bearer $MARKETING_ENGINE_TOKEN" \
+  "$MARKETING_ENGINE_URL/api/v1/workspaces/42/connections"
+```
+
+The SDK exposes `capabilities`, `connections`, `syncs`, `observations`, `memory`, and `analytics` methods, with a default 30-second timeout and redirect rejection:
+
+```js
+import { MarketingEngineClient } from "./sdk/index.mjs";
+
+const client = new MarketingEngineClient({
+  baseUrl: process.env.MARKETING_ENGINE_URL,
+  token: process.env.MARKETING_ENGINE_TOKEN,
+});
+const result = await client.observations(42, { kind: "competitor_ad", limit: 20 });
+console.log(result);
+```
+
+`POST /api/ingest/mcp` implements JSON-RPC `initialize`, `tools/list`, and `tools/call`. Available read tools are `warehouse.explore_schema`, `warehouse.query`, `warehouse.list_sync_runs`, `warehouse.list_connections`, `platform.list_capabilities`, `intelligence.list_observations`, and `workspace.recall`. Tool calls require the same scoped bearer token and workspace binding as REST.
+
+For Slack, configure `SLACK_SIGNING_SECRET`, install the Slack Read Only plugin with the explicit Slack team ID, and point the slash command to `/api/collaboration/slack/commands`. Requests require a valid five-minute HMAC signature; responses are ephemeral and read-only. Disabling the plugin disables the binding.
 
 ### Checks
 
@@ -166,18 +208,19 @@ python3 -m pip install -e '.[test]'
 pytest
 ```
 
-Current local results:
+Current local and clean-runner results:
 
-- 160 application tests pass across 21 files, including 57 PostgreSQL application integration tests and five schema/CRUD/RLS adapter tests. Coverage includes acquisition/CRM, campaign and creative deployment, revenue closure and assurance, permissioned messaging, social publishing, scheduled reporting, Jev evaluation, offline synchronization, localization, and workspace lifecycle.
+- 178 application tests pass across 23 files, including 63 PostgreSQL application integration tests and five schema/CRUD/RLS adapter tests. The Graphed increment adds twelve contract tests and six PostgreSQL workflows covering connector replay, REST/MCP authorization, explicit cost evidence, Slack/memory visibility, creative QA, plugins, runtime plans, and resource desired state.
 - 21 Python analytics/workflow tests pass; Python source compilation and Temporal workflow/worker/schedule imports succeed.
-- Twenty-six PostgreSQL migrations apply; 162 database checks pass against 95 tables with RLS enabled and forced, including lifecycle approval/legal-hold constraints, immutable offline receipts, evaluation evidence, reporting output, provider-attempt boundaries, and cross-tenant isolation.
-- Go and Rust checks were not rerun in this environment because their local toolchains are unavailable. Repository CI still runs `go test -mod=readonly ./...` and `cargo test --locked`; committed lockfiles remain present.
+- Twenty-seven PostgreSQL migrations apply; 168 database checks pass against 104 tables with RLS enabled and forced, including the nine Graphed capability tables, immutable observation/collaboration evidence, explicit nullable tool costs, lifecycle constraints, provider-attempt boundaries, and cross-tenant isolation.
+- GitHub clean-runner [run 46549771119](https://github.com/munisp/marketingengine/actions/runs/46549771119) passed application, Python, Go, Rust, and secret-scan jobs at commit `2c5d9145e13d951ad56965ee3a702378e5554bfc`. Go/Rust toolchains remain unavailable locally; the clean-runner result is the authoritative service-check evidence for that exact commit.
+- The rendered-manifest job in that run failed because `kubectl apply --dry-run=client --validate=false` attempted API discovery without a cluster. The reproduced correction renders the same manifests and validates all 24 Kubernetes documents offline. Publishing the workflow correction still requires workflow-file write permission, so an all-green final run is not yet claimed.
 - Deployment contracts cover 24 YAML files, five APISIX routes, four application workloads, and 16 vendor profiles. The web and Temporal-worker manifests share the internal automation token reference and private application URL.
-- The final 16-route browser sweep passed at 1440×1000 and 390×844 with no horizontal overflow, unexpected console/page errors, failed same-origin requests, or asset failures. Messaging, social, creative, reporting, evaluation, experiment, acquisition, video, and settings views were exercised.
+- The prior 16-route browser sweep passed at 1440×1000 and 390×844 with no horizontal overflow, unexpected console/page errors, failed same-origin requests, or asset failures. The new `/intelligence` and `/platform` routes separately passed all eight tabs at both viewport sizes against the production bundle, with zero console errors, failed requests, or document-level overflow; privileged controls were disabled in the read-only state.
 - Offline browser acceptance covers device-only save/reload, explicit synchronization, immutable receipt refresh, changed-content conflict preservation, and the focused 390px outbox. Lifecycle acceptance covers retention/legal hold, export storage outcomes, same-person approval rejection, immediate write blocking, cancellation, and write restoration. Portuguese localization persists across reload and public-demo controls remain read-only.
 - Application lint, TypeScript, and production build pass. The production dependency audit reports zero known vulnerabilities.
 
-Heavy cluster execution, clean-runner CI, target-server PostgreSQL roles, real object storage, live Kimi/provider integrations, and real payment/messaging/social delivery require separate environment verification. Launchpad CSV payment rows are imported evidence, not live provider synchronization; launchpad WhatsApp links are prepared locally, while the separate permissioned-messaging adapter requires signed provider evidence and live acceptance. Commercial agreement text is operational product logic, not jurisdiction-specific legal or tax advice; each tenant must obtain appropriate review. Google Ads/Meta conversion-feedback adapters are implemented and contract-tested locally, but no live provider acceptance is claimed.
+Heavy cluster execution, an all-green final clean-runner workflow, target-server PostgreSQL roles, real object storage, live Kimi/provider integrations, and real payment/messaging/social delivery require separate environment verification. Launchpad CSV payment rows are imported evidence, not live provider synchronization; launchpad WhatsApp links are prepared locally, while the separate permissioned-messaging adapter requires signed provider evidence and live acceptance. Commercial agreement text is operational product logic, not jurisdiction-specific legal or tax advice; each tenant must obtain appropriate review. Google Ads/Meta conversion-feedback adapters are implemented and contract-tested locally, but no live provider acceptance is claimed.
 
 ## Production identity
 
@@ -187,11 +230,11 @@ For self-hosted SSO, build the browser bundle with `VITE_AUTH_MODE=keycloak` and
 
 ## Persistence boundary
 
-PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 95-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
+PostgreSQL is the only application database in every environment. `db/pg-schema.ts` is the single 104-table Drizzle schema, and the application rejects non-PostgreSQL `DATABASE_URL` values rather than maintaining a MySQL fallback.
 
 `api/queries/connection.ts` binds each public or authenticated tRPC call to a system or tenant transaction on one pooled connection. Tenant operations use parameterized transaction-local RLS context, nested onboarding uses savepoints, and failures roll back. System transactions do not bypass RLS; only narrowly scoped identity, onboarding, published-dashboard, and API-token discovery functions use `SECURITY DEFINER`. `deploy/postgres/runtime-grants.sql` grants the restricted runtime role its required table, sequence, and function access.
 
-Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Fifty-seven application integration tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, provider governance, launchpad and revenue workflows, acquisition/CRM, messaging, social publishing, reporting, Jev evaluation, offline synchronization, and lifecycle behavior through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
+Five schema/CRUD/RLS adapter tests verify every table/column mapping, upserts, shared costs, cross-tenant isolation, and allocator-only quarantine. Sixty-three application integration tests exercise identity conversion, tenant-bound tRPC, nested savepoints, scoped token ingestion, published embeds, complete demo bootstrap, analytics, provider governance, launchpad and revenue workflows, acquisition/CRM, messaging, social publishing, reporting, Jev evaluation, offline synchronization, lifecycle behavior, managed GA4/Shopify synchronization, REST/MCP scope enforcement, cost evidence, signed Slack binding, private memories, creative QA, and reviewed desired-state control planes through the real node-postgres driver. Target-server role and deployment acceptance remains required, as tracked in [Verification and limitations](docs/VERIFICATION.md).
 
 Each activated launchpad profile owns a separate currency-specific ledger. Nigerian profiles use NGN kobo and Portuguese profiles use EUR cents; no FX conversion occurs. Offline sales never write to the existing `revenueEvents` analytics facts, preventing silent currency mixing or double counting. Sales/settlement totals use the selected reporting period, while checklist and handoff counts are explicitly all-time. Draft advertising plans live in the tenant-owned profile's `growth_plans` JSON object under the same forced-RLS policy; core setup and namespaced external-account progress remain separate.
 
@@ -203,6 +246,10 @@ Creative files belong in object storage. The application persists object keys, n
 - Validate-only approval proposals do not invoke external mutation APIs.
 - Missing provider configuration produces `blocked` records; attempted provider failures produce `failed` records. Neither is presented as external success.
 - Implemented adapters persist whether an external call was actually made. Unsupported catalog tools remain explicitly blocked or route to a governed module.
+- Connector catalog entries report their actual sync implementation and managed entities. All provider acceptance remains `not_verified_by_this_release`; imported or contract-test rows are not live synchronization evidence.
+- Tool cost is `NULL` when unpriced. Estimates, provider-reported amounts, platform charges, usage, and execution evidence are separate fields; model tokens are not provider-reported monetary cost.
+- Dated observations and collaboration-query evidence are immutable. A mention, citation, ad snapshot, or imported SEO metric is not attribution, incrementality, market share, customer acquisition, or revenue uplift.
+- Runtime plans and managed-resource requests are desired state only. They make no external provisioner call and do not establish observed infrastructure, deployment, or production readiness.
 - Kimi website AI is text/LLM only. Image, avatar, voice, transcription, and video use separate configured provider adapters.
 - Billed or side-effecting AI/provider calls are not automatically retried.
 - TypeSafe runs persist requested/resolved model, policy mode, usage, latency, calculated cost, route confidence, and `externalCallMade`. Mocked decision contracts are not live TypeSafe acceptance; shadow/advisory recommendations never execute downstream actions.
@@ -224,7 +271,8 @@ Creative files belong in object storage. The application persists object keys, n
 ## Documentation
 
 - [Architecture and stack responsibilities](docs/ARCHITECTURE.md)
-- [Video and Graphed traceability](docs/TRACEABILITY.md)
+- [Video and Graphed workflow traceability](docs/TRACEABILITY.md)
+- [Current Graphed feature comparison, gap analysis, and roadmap](docs/GRAPHED_GAP_ANALYSIS.md)
 - [ROI and cost accounting](docs/COST_ACCOUNTING.md)
 - [Security and tenancy](docs/SECURITY.md)
 - [Deployment and operations](docs/DEPLOYMENT.md)
