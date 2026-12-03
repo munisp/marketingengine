@@ -20,7 +20,7 @@ import {
   assertWorkspaceWrite,
 } from "./access";
 import { ensureDemoWorkspace, ensureUserWorkspace } from "./seed";
-import { getDb, withSystemTransaction } from "./queries/connection";
+import { getDb, withSystemTransaction, withTenantTransaction } from "./queries/connection";
 import { provisionWorkspaceRecord } from "./queries/identity";
 import { recordAudit } from "./audit";
 
@@ -233,7 +233,10 @@ export const workspaceRouter = createRouter({
           message:
             "Invitation is invalid, expired, cancelled, already accepted, or addressed to another email",
         });
-      await withSystemTransaction(null, () =>
+      // The audit row belongs to the workspace, and audit_logs is tenant-isolated (RLS): write it in that
+      // workspace's context. In the system context the insert was refused and the request answered 500
+      // even though the membership had been saved.
+      await withTenantTransaction({ workspaceId: acceptedWorkspaceId, userId: ctx.user!.id }, () =>
         recordAudit({
           workspaceId: acceptedWorkspaceId,
           actorId: ctx.user!.id,

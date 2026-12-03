@@ -19,6 +19,7 @@ import { socialRoutes } from "./routes/social";
 import { publicV1Routes } from "./routes/public-v1";
 import { collaborationRoutes } from "./routes/collaboration";
 import { getPostgresPool } from "./queries/connection";
+import { readLocalObject, verifyFileSignature } from "./lib/local-storage";
 
 const app = new Hono<{ Bindings: HttpBindings }>();
 
@@ -103,6 +104,44 @@ app.post(
   bodyLimit({ maxSize: 64 * 1024, onError: (c) => c.body(null, 413) }),
   handleClientLog,
 );
+// Signed downloads for STORAGE_BACKEND=local (see lib/local-storage.ts). The signature,
+// not the session, authorises the read, the same as the hosted storage's presigned URLs.
+// Range requests are honoured so browsers can seek in videos.
+app.get("/api/files/*", async (c) => {
+  if (process.env.STORAGE_BACKEND !== "local") return c.json({ error: "Not Found" }, 404);
+  let key: string;
+  try {
+    key = c.req.path.slice("/api/files/".length).split("/").map(decodeURIComponent).join("/");
+  } catch {
+    return c.json({ error: "Bad key" }, 400);
+  }
+  const download = c.req.query("download") === "1";
+  if (!verifyFileSignature(key, Number(c.req.query("exp")), download, c.req.query("sig") ?? ""))
+    return c.json({ error: "Link expired or invalid" }, 403);
+  const object = await readLocalObject(key);
+  if (!object) return c.json({ error: "Not Found" }, 404);
+  const headers: Record<string, string> = {
+    "content-type": object.contentType,
+    "accept-ranges": "bytes",
+    "cache-control": "private, max-age=300",
+  };
+  if (download) headers["content-disposition"] = `attachment; filename="${key.split("/").pop()!.replace(/"/g, "")}"`;
+  const total = object.bytes.length;
+  const slice = (start: number, end: number) =>
+    object.bytes.buffer.slice(object.bytes.byteOffset + start, object.bytes.byteOffset + end) as ArrayBuffer;
+  const range = /^bytes=(\d*)-(\d*)$/.exec(c.req.header("range") ?? "");
+  if (range && (range[1] || range[2])) {
+    const start = range[1] ? Number(range[1]) : Math.max(0, total - Number(range[2]));
+    const end = range[1] && range[2] ? Math.min(Number(range[2]), total - 1) : total - 1;
+    if (start >= total || start > end) return c.body(null, 416, { "content-range": `bytes */${total}` });
+    return c.body(slice(start, end + 1), 206, {
+      ...headers,
+      "content-range": `bytes ${start}-${end}/${total}`,
+      "content-length": String(end - start + 1),
+    });
+  }
+  return c.body(slice(0, total), 200, { ...headers, "content-length": String(total) });
+});
 app.all("/api/*", (c) => c.json({ error: "Not Found" }, 404));
 
 // Unhandled request errors must reach /tmp/kimi-logs/app.log, not just stdout:

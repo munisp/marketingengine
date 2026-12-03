@@ -33,7 +33,11 @@ export function useAuth(options?: UseAuthOptions) {
     },
   });
 
-  const logout = useCallback(() => logoutMutation.mutate(), [logoutMutation]);
+  // Keycloak mode: the session lives at the gateway, so sign out there (full page load, not a client route).
+  const logout = useCallback(() => {
+    if (import.meta.env.VITE_AUTH_MODE === "keycloak") window.location.assign("/logout");
+    else logoutMutation.mutate();
+  }, [logoutMutation]);
 
   useEffect(() => {
     if (redirectOnUnauthenticated && !isLoading && !user) {

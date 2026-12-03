@@ -30,7 +30,10 @@ export async function ingestCostRows(input: {
     }
     if (row.date > tomorrow) throw new TRPCError({ code: "BAD_REQUEST", message: "Future-dated cost rows are not accepted" });
   }
-  await db.transaction(async (tx) => {
+  // Already inside the request's tenant transaction (getDb() requires one). A nested db.transaction()
+  // issued a second BEGIN, and its COMMIT ended the outer transaction early: the RLS context was lost and the
+  // audit-log insert that follows failed with a row-level-security error (HTTP 400 on /api/ingest).
+  await (async (tx: typeof db) => {
     for (const row of input.rows) {
       await tx.insert(costEvents).values({
         workspaceId: input.workspaceId,
@@ -55,7 +58,7 @@ export async function ingestCostRows(input: {
         },
       });
     }
-  });
+  })(db);
   await recordAudit({
     workspaceId: input.workspaceId,
     actorId: input.actorId,

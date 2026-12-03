@@ -32,6 +32,13 @@ type Stage =
   | "final_render";
 type Ratio = "9:16" | "16:9" | "1:1" | "4:5";
 
+// MEDIA_BACKEND=local on the server: voice, image cards and the final render are made on our
+// own machines, and the final render is composed from the storyboard (no source asset).
+const LOCAL_MEDIA = import.meta.env.VITE_MEDIA_BACKEND === "local";
+const SOURCE_REQUIRED = LOCAL_MEDIA
+  ? ["avatar", "transcription", "motion_edit"]
+  : ["transcription", "motion_edit", "final_render"];
+
 function finalSpecTemplate(storyboardText: string, ratio: Ratio): string {
   let scenes: Array<{
     number?: number;
@@ -138,7 +145,7 @@ export default function Video() {
       await invalidate();
       if (result.output) setStoryboard(JSON.stringify(result.output, null, 2));
       setMessage(
-        `Kimi storyboard ${result.reused ? "reused from its idempotent run" : "generated"}. Human and rights review remain mandatory.`
+        `AI storyboard ${result.reused ? "reused from its idempotent run" : "generated"}. Human and rights review remain mandatory.`
       );
     },
   });
@@ -157,7 +164,7 @@ export default function Video() {
           ? "Provider media completed and was persisted by object key."
           : result.run?.status === "queued"
             ? `Provider accepted task ${result.run.externalRunId}. Refresh its real status; no media completion is claimed yet.`
-            : (result.run?.error ?? "Provider run did not complete.")
+            : (result.run?.error ?? "Media run did not complete.")
       );
     },
   });
@@ -349,7 +356,7 @@ export default function Video() {
                   disabled={!canWrite}
                 >
                   <Sparkles className="size-4" />
-                  Kimi storyboard
+                  AI storyboard
                 </ActionButton>
                 <ActionButton
                   onClick={() => setRunOpen(true)}
@@ -359,7 +366,7 @@ export default function Video() {
                   }
                 >
                   <Plus className="size-4" />
-                  Provider run
+                  Make media
                 </ActionButton>
               </div>
               <form
@@ -426,7 +433,7 @@ export default function Video() {
                     type="submit"
                     disabled={!canWrite || !storyboard.trim()}
                   >
-                    Submit for review
+                    Send for approval
                   </ActionButton>
                 </div>
               </form>
@@ -459,7 +466,7 @@ export default function Video() {
                     }
                     disabled={!isAdmin}
                   >
-                    Approve for production
+                    Approve storyboard
                   </ActionButton>
                   <ActionButton
                     variant="ghost"
@@ -480,7 +487,7 @@ export default function Video() {
                       !accessibilityConfirmed
                     }
                   >
-                    Complete from final render
+                    Mark video as finished
                   </ActionButton>
                 </div>
                 <Field
@@ -702,8 +709,12 @@ export default function Video() {
       <Modal
         open={runOpen}
         onClose={() => setRunOpen(false)}
-        title="Run a media provider"
-        description="This may consume provider credits. Each submission is deliberate, idempotent and recorded. Queued acceptance is not media completion."
+        title="Make voice, picture, presenter or video"
+        description={
+          LOCAL_MEDIA
+            ? "Voice, image cards, the talking presenter (avatar) and the final video are made on our own servers (no provider credits). Avatar and final render run in the background; press Refresh on the run until it completes."
+            : "This may consume provider credits. Each submission is deliberate, idempotent and recorded. Queued acceptance is not media completion."
+        }
       >
         <form
           className="form-stack"
@@ -760,9 +771,17 @@ export default function Video() {
           </Field>
           {stage !== "final_render" ? (
             <Field
-              label={stage === "voice" ? "Narration text" : "Provider prompt"}
+              label={
+                stage === "voice"
+                  ? "Narration text"
+                  : LOCAL_MEDIA && stage === "avatar"
+                    ? "What the presenter says"
+                    : "Provider prompt"
+              }
               hint={
-                stage === "transcription"
+                LOCAL_MEDIA && stage === "avatar"
+                  ? "Leave blank to use the storyboard narration. Up to about 2 minutes of speech; lip-syncing takes a few minutes, press Refresh on the run."
+                  : stage === "transcription"
                   ? "The configured fal endpoint receives the workspace asset URL; no prompt is required."
                   : "Leave blank to use the approved storyboard or source content where supported."
               }
@@ -791,16 +810,15 @@ export default function Video() {
               />
             </Field>
           )}
-          {[
-            "image",
-            "avatar",
-            "transcription",
-            "motion_edit",
-            "final_render",
-          ].includes(stage) ? (
+          {(LOCAL_MEDIA
+            ? ["avatar", "transcription", "motion_edit"]
+            : ["image", "avatar", "transcription", "motion_edit", "final_render"]
+          ).includes(stage) ? (
             <Field
               label={
-                ["transcription", "motion_edit", "final_render"].includes(stage)
+                LOCAL_MEDIA && stage === "avatar"
+                  ? "Presenter photo (required: a clear, front-facing face)"
+                  : SOURCE_REQUIRED.includes(stage)
                   ? "Workspace source asset (required)"
                   : "Optional workspace source image"
               }
@@ -811,11 +829,7 @@ export default function Video() {
               }
             >
               <select
-                required={[
-                  "transcription",
-                  "motion_edit",
-                  "final_render",
-                ].includes(stage)}
+                required={SOURCE_REQUIRED.includes(stage)}
                 value={sourceStorageKey}
                 onChange={event => setSourceStorageKey(event.target.value)}
               >
@@ -829,7 +843,7 @@ export default function Video() {
             </Field>
           ) : null}
           {!files.data?.length &&
-          ["transcription", "motion_edit", "final_render"].includes(stage) ? (
+          SOURCE_REQUIRED.includes(stage) ? (
             <Notice title="Source upload required">
               <Link to="/creative" className="text-link">
                 Upload a workspace asset in Creative studio
@@ -848,12 +862,12 @@ export default function Video() {
               type="submit"
               loading={startRun.isPending}
               disabled={
-                ["transcription", "motion_edit", "final_render"].includes(
+                SOURCE_REQUIRED.includes(
                   stage
                 ) && !sourceStorageKey
               }
             >
-              Submit one provider request
+              Start
             </ActionButton>
           </div>
         </form>

@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Route, Routes } from "react-router";
 import { AppShell } from "@/components/product/app-shell";
+import { useAuth } from "@/hooks/useAuth";
 
 const Overview = lazy(() => import("@/pages/Overview"));
 const Campaigns = lazy(() => import("@/pages/Campaigns"));
@@ -27,12 +28,21 @@ const Settings = lazy(() => import("@/pages/Settings"));
 const Embed = lazy(() => import("@/pages/Embed"));
 const Login = lazy(() => import("@/pages/Login"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
+const Landing = lazy(() => import("@/pages/Landing"));
+
+// Keycloak mode: the gateway keeps every app page behind sign-in but serves "/" publicly,
+// so visitors who are not signed in get the landing page instead of the workspace shell.
+function ShellOrLanding() {
+  const { isAuthenticated, isLoading } = useAuth();
+  if (import.meta.env.VITE_AUTH_MODE !== "keycloak" || isAuthenticated) return <AppShell />;
+  return isLoading ? <div className="landing-loading" /> : <Landing />;
+}
 
 export default function App() {
   return (
     <Suspense fallback={<div className="route-loading" role="status">Loading workspace view…</div>}>
       <Routes>
-        <Route element={<AppShell />}>
+        <Route element={<ShellOrLanding />}>
           <Route index element={<Overview />} />
           <Route path="launchpad" element={<Launchpad />} />
           <Route path="revenue" element={<Revenue />} />

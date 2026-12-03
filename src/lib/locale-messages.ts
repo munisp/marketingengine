@@ -214,7 +214,7 @@ export const portugueseMessages: Record<string, string> = {
   "1. Set up & launch": "1. Configurar e lançar",
   "2. Accounts, ads & list": "2. Contas, anúncios e lista",
   "3. Record sales": "3. Registar vendas",
-  "4. Reconcile": "4. Reconciliar",
+  "4. Match payments": "4. Conciliar pagamentos",
   "5. Prepare enquiries": "5. Preparar contactos",
   "6. Review results": "6. Rever resultados",
   "Attribution, not incrementality": "Atribuição, não incrementalidade",

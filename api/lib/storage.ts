@@ -1,3 +1,4 @@
+import { LocalStorage } from "./local-storage";
 /**
  * storage.ts — 网站对象存储 SDK（平台预置，请勿修改）
  *
@@ -713,7 +714,8 @@ export class Storage {
 let _instance: Storage | undefined;
 export const storage: Storage = new Proxy({} as Storage, {
   get(_target, prop) {
-    _instance ??= new Storage();
+    // STORAGE_BACKEND=local keeps files on our own volume instead of the hosted Kimi OSS.
+    _instance ??= process.env.STORAGE_BACKEND === "local" ? (new LocalStorage() as unknown as Storage) : new Storage();
     const value = Reflect.get(_instance, prop);
     return typeof value === "function" ? value.bind(_instance) : value;
   },
