@@ -25,7 +25,7 @@ export default function Login() {
           <h1 id="login-title">Growth, reconciled.<br />Access, controlled.</h1>
           <p>Measure warehouse revenue, operating cost and owner-level returns without giving creative or campaign agents unrestricted write access.</p>
         </div>
-        <button className="action-button" onClick={() => { window.location.href = keycloakMode ? "/" : getOAuthUrl(); }}>
+        <button className="action-button" onClick={() => { window.location.href = keycloakMode ? "/login" : getOAuthUrl(); }}>
           {keycloakMode ? "Continue with workspace SSO" : "Sign in with Kimi"}<ArrowUpRight className="size-4" />
         </button>
         <small>{keycloakMode ? "Keycloak OIDC is verified at APISIX and again by the application." : "Authentication uses your Kimi account. The public demo remains read-only."}</small>

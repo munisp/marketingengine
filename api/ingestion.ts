@@ -23,7 +23,10 @@ export async function ingestMetricRows(input: {
   const tomorrow = toDateString(new Date(Date.now() + 86_400_000));
   if (input.rows.some((row) => row.date > tomorrow)) throw new TRPCError({ code: "BAD_REQUEST", message: "Future-dated performance rows are not accepted" });
 
-  await db.transaction(async (tx) => {
+  // Already inside the request's tenant transaction (getDb() requires one). A nested db.transaction()
+  // issued a second BEGIN, and its COMMIT ended the outer transaction early: the RLS context was lost and the
+  // audit-log insert that follows failed with a row-level-security error (HTTP 400 on /api/ingest).
+  await (async (tx: typeof db) => {
     for (const row of input.rows) {
       await tx.insert(performanceDaily).values({
         workspaceId: input.workspaceId,
@@ -47,6 +50,16 @@ export async function ingestMetricRows(input: {
           conversions: row.conversions.toFixed(2),
         },
       });
+      // A day with no sales is not a sale: remove any earlier aggregate event for it (a refund can zero a day)
+      // instead of writing a zero-value event, which the overview counted as a "new customer".
+      if (row.revenue === 0 && row.conversions === 0) {
+        await tx.delete(revenueEvents).where(and(
+          eq(revenueEvents.workspaceId, input.workspaceId),
+          eq(revenueEvents.externalOrderId, `${input.source}-${input.workspaceId}-${campaign.id}-${row.date}`),
+          eq(revenueEvents.campaignId, campaign.id),
+        ));
+        continue;
+      }
       await tx.insert(revenueEvents).values({
         workspaceId: input.workspaceId,
         campaignId: campaign.id,
@@ -79,7 +92,7 @@ export async function ingestMetricRows(input: {
       message: `${input.source.toUpperCase()} import validated and committed`,
       completedAt: new Date(),
     });
-  });
+  })(db);
   await recordAudit({
     workspaceId: input.workspaceId,
     actorId: input.actorId,

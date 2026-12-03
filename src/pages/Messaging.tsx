@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { tabLabel } from "@/lib/plain-copy";
 import { Link } from "react-router";
 import { ListChecks, Mail, MessageCircle, Plus, Send, ShieldCheck, UsersRound } from "lucide-react";
 import { trpc } from "@/providers/trpc";
@@ -107,7 +108,7 @@ export default function Messaging() {
         <div><span>Signed events</span><strong>{campaignCounts.signed}</strong></div>
       </div>
       <div className="tab-list" role="tablist" aria-label="Messaging views">
-        {(["audience", "templates", "campaigns", "sequences", "evidence"] as Tab[]).map(item => <button key={item} role="tab" aria-selected={tab === item} className={tab === item ? "tab-active" : ""} onClick={() => setTab(item)}>{titleCase(item)}</button>)}
+        {(["audience", "templates", "campaigns", "sequences", "evidence"] as Tab[]).map(item => <button key={item} role="tab" aria-selected={tab === item} className={tab === item ? "tab-active" : ""} onClick={() => setTab(item)}>{tabLabel(item, titleCase)}</button>)}
       </div>
 
       {tab === "audience" ? <>
@@ -128,7 +129,7 @@ export default function Messaging() {
             }}>
               <Field label="Destination list (optional)"><select name="listId" disabled={!canWrite}><option value="">No list</option>{data.lists.map(list => <option key={list.id} value={list.id}>{list.name}</option>)}</select></Field>
               <Field label="CSV contacts" hint="Header: fullName,email,phoneE164,emailConsent,emailConsentSource,whatsappOptIn,whatsappOptInSource. Use E.164 phone numbers. Maximum 1,000 rows."><textarea name="csv" required rows={8} disabled={!canWrite} defaultValue={"fullName,email,phoneE164,emailConsent,emailConsentSource,whatsappOptIn,whatsappOptInSource\nAda Example,ada@example.com,,true,Signed checkout consent,,"} /></Field>
-              <ActionButton type="submit" loading={importContacts.isPending} disabled={!canWrite}>Import with evidence</ActionButton>
+              <ActionButton type="submit" loading={importContacts.isPending} disabled={!canWrite}>Import contacts</ActionButton>
             </form>
           </Panel>
           <div className="page-stack">

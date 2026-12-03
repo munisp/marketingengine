@@ -50,12 +50,12 @@ export default function Overview() {
       </div>
       {data.hasSampleData ? <Notice title="Synthetic demonstration facts">Metrics below are seeded product examples, not live ad-platform results. Connect a source or import validated facts to measure your own returns.</Notice> : null}
       <section className="metric-grid" aria-label="Headline measurement">
-        <Metric label="Warehouse revenue" value={money(totals.revenue, currency, true)} detail={change(percentChange(totals.revenue, previous.revenue))} emphasis />
-        <Metric label="Media spend" value={money(totals.spend, currency, true)} detail={change(percentChange(totals.spend, previous.spend))} />
-        <Metric label="Net contribution" value={money(totals.netContribution, currency, true)} detail={`${money(totals.operatingCost, currency, true)} operating cost`} />
-        <Metric label="All-in ROI" value={percent(totals.trueRoi)} detail={`${multiple(totals.roas)} warehouse ROAS`} />
-        <Metric label="LTV ROAS" value={multiple(totals.ltvRoas)} detail={`${number(totals.newCustomers)} new customers`} />
-        <Metric label="Cost per acquisition" value={totals.cpa === null ? "—" : money(totals.cpa, currency)} detail={`${percent(totals.cvr)} click → conversion`} />
+        <Metric label="Sales" value={money(totals.revenue, currency, true)} detail={change(percentChange(totals.revenue, previous.revenue))} emphasis />
+        <Metric label="Ad spend" value={money(totals.spend, currency, true)} detail={change(percentChange(totals.spend, previous.spend))} />
+        <Metric label="Left after all costs" value={money(totals.netContribution, currency, true)} detail={`after ${money(totals.operatingCost, currency, true)} running costs`} />
+        <Metric label="Return on all costs" value={percent(totals.trueRoi)} detail={`${multiple(totals.roas)} back for each 1 spent on ads`} />
+        <Metric label="Lifetime sales per ad spend" value={multiple(totals.ltvRoas)} detail={`${number(totals.newCustomers)} new customers`} />
+        <Metric label="Cost per new customer" value={totals.cpa === null ? "—" : money(totals.cpa, currency)} detail={`${percent(totals.cvr)} of clicks became customers`} />
       </section>
       <div className="overview-primary-grid">
         <Panel className="performance-panel">
@@ -86,7 +86,7 @@ export default function Overview() {
       <section className="measurement-contract">
         <div><BookOpenCheck className="size-5" /><span className="eyebrow">Measurement contract</span><h2>Returns without the ROAS illusion.</h2></div>
         <dl><div><dt>Media ROI</dt><dd>(revenue − spend) ÷ spend</dd></div><div><dt>Net contribution</dt><dd>revenue − spend − operating cost</dd></div><div><dt>All-in ROI</dt><dd>net contribution ÷ (spend + operating cost)</dd></div></dl>
-        <div className="freshness"><ShieldCheck className="size-5" /><strong>Latest fact: {dateLabel(data.latestDataDate)}</strong><span>{number(data.performanceRows)} delivery rows · {number(data.revenueRows)} revenue rows · {number(data.costRows)} cost rows</span><button className="text-link" onClick={() => setDays(days === 90 ? 30 : 90)}>{days === 90 ? "Use 30-day view" : "Inspect 90-day trend"}<ArrowRight className="size-4" /></button></div>
+        <div className="freshness"><ShieldCheck className="size-5" /><strong>Latest fact: {dateLabel(data.latestDataDate)}</strong><span>{number(data.performanceRows)} delivery rows · {number(data.revenueRows)} revenue rows · {number(data.costRows)} cost rows</span><button className="text-link" onClick={() => setDays(days === 90 ? 30 : 90)}>{days === 90 ? "Use 30-day view" : "See last 90 days"}<ArrowRight className="size-4" /></button></div>
       </section>
       <span className="sr-only">Workspace identifier {workspaceId}</span>
     </div>

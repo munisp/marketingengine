@@ -1,4 +1,6 @@
 import { useEffect, useId, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useLocation } from "react-router";
+import { PAGE_COPY } from "@/lib/plain-copy";
 import { AlertCircle, ArrowUpRight, LoaderCircle, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLocale } from "@/providers/locale";
@@ -28,12 +30,14 @@ export function Panel({ children, className, as: Element = "section" }: { childr
 
 export function PageTitle({ eyebrow, title, description, actions }: { eyebrow: string; title: string; description: string; actions?: ReactNode }) {
   const { t } = useLocale();
+  // Plain-language heading for the current page when one is defined (src/lib/plain-copy.ts).
+  const plain = PAGE_COPY[useLocation().pathname.replace(/\/+$/, "") || "/"];
   return (
     <header className="page-title">
       <div>
-        <div className="eyebrow">{t(eyebrow)}</div>
-        <h1>{t(title)}</h1>
-        <p>{t(description)}</p>
+        <div className="eyebrow">{plain ? plain.group : t(eyebrow)}</div>
+        <h1>{plain ? plain.title : t(title)}</h1>
+        <p>{plain ? plain.description : t(description)}</p>
       </div>
       {actions ? <div className="page-actions"><LocalizedView>{actions}</LocalizedView></div> : null}
     </header>

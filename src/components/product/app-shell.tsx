@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { NAV_GROUPS, PAGE_COPY } from "@/lib/plain-copy";
 import { useWorkspace } from "./workspace-provider";
 import { localeOptions, useLocale, type Locale } from "@/providers/locale";
 import { LocalizedView } from "./localized-view";
@@ -96,11 +97,20 @@ export function AppShell() {
           </div>
         </div>
         <nav className="primary-nav" aria-label="Product navigation">
-          {navigation.map(({ to, label, icon: Icon, end }) => (
-            <NavLink key={to} to={to} end={end} onClick={() => setMobileOpen(false)} className={({ isActive }) => cn("nav-link", isActive && "nav-active")}>
-              <Icon className="size-[17px]" strokeWidth={1.7} aria-hidden="true" />
-              <span>{t(label)}</span>
-            </NavLink>
+          {/* Grouped, plain-language sidebar (src/lib/plain-copy.ts). */}
+          {NAV_GROUPS.map((group) => (
+            <div key={group} className="nav-group">
+              <div className="nav-group-label">{group}</div>
+              {navigation
+                .filter(({ to }) => (PAGE_COPY[to]?.group ?? "Setup") === group)
+                .sort((a, b) => Object.keys(PAGE_COPY).indexOf(a.to) - Object.keys(PAGE_COPY).indexOf(b.to))
+                .map(({ to, label, icon: Icon, end }) => (
+                <NavLink key={to} to={to} end={end} onClick={() => setMobileOpen(false)} className={({ isActive }) => cn("nav-link", isActive && "nav-active")}>
+                  <Icon className="size-[17px]" strokeWidth={1.7} aria-hidden="true" />
+                  <span>{PAGE_COPY[to]?.label ?? t(label)}</span>
+                </NavLink>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="sidebar-bottom">
@@ -111,7 +121,10 @@ export function AppShell() {
               <button className="icon-button" onClick={logout} title="Sign out" aria-label="Sign out"><LogOut className="size-4" /></button>
             </div>
           ) : (
-            <Link to="/login" className="sign-in-link">Sign in with Kimi<ArrowUpRight className="size-4" /></Link>
+            import.meta.env.VITE_AUTH_MODE === "keycloak"
+              // Full page load so the gateway (APISIX openid-connect) can run the Keycloak sign-in.
+              ? <a href="/login" className="sign-in-link">Sign in<ArrowUpRight className="size-4" /></a>
+              : <Link to="/login" className="sign-in-link">Sign in with Kimi<ArrowUpRight className="size-4" /></Link>
           )}
         </div>
       </aside>

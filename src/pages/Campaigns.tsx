@@ -38,7 +38,7 @@ export default function Campaigns() {
   const metricById = new Map(analytics.data?.campaigns.map((row) => [row.campaign.id, row]) ?? []);
   return (
     <div className="page-stack">
-      <PageTitle eyebrow="Campaign registry" title="Ownership before optimization." description="Every campaign has a tenant, owner, channel, budget and explicit mutation boundary. Brand campaigns remain read-only." actions={<><Link to="/data" className="action-button action-secondary"><Upload className="size-4" />Import facts</Link><ActionButton onClick={() => setOpen(true)} disabled={!canWrite}><Plus className="size-4" />New campaign</ActionButton></>} />
+      <PageTitle eyebrow="Campaign registry" title="Ownership before optimization." description="Every campaign has a tenant, owner, channel, budget and explicit mutation boundary. Brand campaigns remain read-only." actions={<><Link to="/data" className="action-button action-secondary"><Upload className="size-4" />Import sales & spend</Link><ActionButton onClick={() => setOpen(true)} disabled={!canWrite}><Plus className="size-4" />New campaign</ActionButton></>} />
       {!canWrite ? <Notice title="Read-only workspace">The public demo and read-only roles cannot create campaigns. Sign in and use a writable workspace to make changes.</Notice> : null}
       {message ? <Notice tone="success" title="Campaign registry updated">{message}</Notice> : null}
       {create.error ? <Notice tone="error" title="Campaign not created">{create.error.message}</Notice> : null}

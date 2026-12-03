@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { tabLabel } from "@/lib/plain-copy";
 import { Copy, KeyRound, Plus, Trash2, UserPlus } from "lucide-react";
 import { trpc } from "@/providers/trpc";
 import { useWorkspace } from "@/components/product/workspace-provider";
@@ -193,7 +194,7 @@ export default function Settings() {
             className={tab === value ? "tab-active" : ""}
             onClick={() => setTab(value)}
           >
-            {titleCase(value)}
+            {tabLabel(value, titleCase)}
           </button>
         ))}
       </div>
@@ -652,7 +653,7 @@ export default function Settings() {
                       loading={createToken.isPending}
                       disabled={scopes.length === 0}
                     >
-                      Create token
+                      Create API key
                     </ActionButton>
                   </form>
                   {newToken ? (

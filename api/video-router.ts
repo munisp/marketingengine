@@ -30,6 +30,16 @@ import {
   startKieMediaJob,
   startTesseractMotionEdit,
 } from "./providers/media";
+import {
+  LOCAL_PROVIDER,
+  generateLocalImage,
+  generateLocalSpeech,
+  localMediaEnabled,
+  refreshLocalRun,
+  startLocalAvatar,
+  startLocalFinalRender,
+  takeLocalRenderOutput,
+} from "./providers/local-media";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const projectInput = workspaceInput.extend({
@@ -505,12 +515,14 @@ export const videoRouter = createRouter({
         input.stage === "final_render"
           ? validatedFinalRenderSpec(project, input.renderSpec)
           : null;
-      if (
-        ["transcription", "motion_edit", "final_render"].includes(
-          input.stage
-        ) &&
-        !input.sourceStorageKey
-      )
+      const local =
+        localMediaEnabled() &&
+        ["voice", "image", "avatar", "final_render"].includes(input.stage);
+      // Local final renders are built from the storyboard itself, so no source asset is needed.
+      const needsSource = local
+        ? ["avatar"]
+        : ["transcription", "motion_edit", "final_render"];
+      if (needsSource.includes(input.stage) && !input.sourceStorageKey)
         throw new TRPCError({
           code: "BAD_REQUEST",
           message: "Select a workspace-owned source asset for this stage",
@@ -523,8 +535,9 @@ export const videoRouter = createRouter({
         ),
       });
       if (existing) return { run: existing, reused: true };
-      const provider =
-        input.stage === "voice"
+      const provider = local
+        ? LOCAL_PROVIDER
+        : input.stage === "voice"
           ? "elevenlabs"
           : input.stage === "transcription"
             ? "fal"
@@ -558,9 +571,23 @@ export const videoRouter = createRouter({
           ? await ownedSourceUrl(input.workspaceId, input.sourceStorageKey)
           : undefined;
         externalCallMade = true;
-        if (input.stage === "voice") {
+        if (
+          input.stage === "voice" ||
+          (local && input.stage === "image")
+        ) {
           const text = input.prompt ?? project.sourceContent.slice(0, 5000);
-          const audio = await generateElevenLabsSpeech(text);
+          const audio =
+            input.stage === "image"
+              ? await generateLocalImage(
+                  input.prompt ??
+                    storyboardSchema.safeParse(project.storyboard).data?.hook ??
+                    project.title,
+                  project.aspectRatio,
+                  project.title
+                )
+              : local
+                ? await generateLocalSpeech(text)
+                : await generateElevenLabsSpeech(text);
           const saved = await persistMedia({
             workspaceId: input.workspaceId,
             userId: ctx.user.id,
@@ -585,8 +612,22 @@ export const videoRouter = createRouter({
             })
             .where(eq(videoProductionRuns.id, runId));
         } else {
+          const narration =
+            storyboardSchema
+              .safeParse(project.storyboard)
+              .data?.scenes.map(scene => scene.narration.trim())
+              .filter(Boolean)
+              .join(" ") || project.sourceContent.slice(0, 2000);
           const submitted =
-            input.stage === "transcription"
+            local && input.stage === "final_render"
+              ? await startLocalFinalRender(final!.storyboard, final!.specification)
+              : local && input.stage === "avatar"
+                ? await startLocalAvatar({
+                    text: input.prompt ?? narration,
+                    image: await storage.readFile({ fileKey: input.sourceStorageKey! }),
+                    aspectRatio: project.aspectRatio,
+                  })
+              : input.stage === "transcription"
               ? await startFalTranscription(sourceUrl!)
               : input.stage === "final_render"
                 ? await startTesseractMotionEdit(
@@ -681,10 +722,13 @@ export const videoRouter = createRouter({
         });
       await findProject(input.workspaceId, run.projectId);
       try {
-        const result = await refreshMediaRun({
-          provider: run.provider,
-          externalRunId: run.externalRunId,
-        });
+        const result =
+          run.provider === LOCAL_PROVIDER
+            ? await refreshLocalRun(run.externalRunId)
+            : await refreshMediaRun({
+                provider: run.provider,
+                externalRunId: run.externalRunId,
+              });
         if (result.status === "pending") {
           await db
             .update(videoProductionRuns)
@@ -695,6 +739,7 @@ export const videoRouter = createRouter({
                 accepted: true,
                 mediaCompleted: false,
                 lastCheckedAt: new Date().toISOString(),
+                ...(result.message ? { progress: result.message } : {}),
               },
             })
             .where(eq(videoProductionRuns.id, run.id));
@@ -723,10 +768,13 @@ export const videoRouter = createRouter({
             throw new Error(
               "The provider completed without a retrievable media asset"
             );
-          const media = await downloadGeneratedMedia(
-            run.provider,
-            result.asset
-          );
+          const localOutput =
+            run.provider === LOCAL_PROVIDER
+              ? await takeLocalRenderOutput(result.asset)
+              : null;
+          const media =
+            localOutput ??
+            (await downloadGeneratedMedia(run.provider, result.asset));
           const saved = await persistMedia({
             workspaceId: input.workspaceId,
             userId: ctx.user.id,
@@ -750,6 +798,7 @@ export const videoRouter = createRouter({
               completedAt: new Date(),
             })
             .where(eq(videoProductionRuns.id, run.id));
+          await localOutput?.cleanup();
         }
         await recordAudit({
           workspaceId: input.workspaceId,

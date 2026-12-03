@@ -325,11 +325,11 @@ export default function Acquisition() {
                   loading={createForm.isPending}
                   disabled={!canWrite}
                 >
-                  Create form token
+                  Create website form link
                 </ActionButton>
               </form>
               {formToken ? (
-                <Notice tone="success" title="Copy the token now">
+                <Notice tone="success" title="Copy the form key now (shown once)">
                   <code className="break-url">{formToken}</code>
                   <ActionButton
                     variant="secondary"
@@ -341,7 +341,7 @@ export default function Acquisition() {
                     }}
                   >
                     <Clipboard className="size-4" />
-                    Copy token
+                    Copy form key
                   </ActionButton>
                 </Notice>
               ) : null}
@@ -466,7 +466,7 @@ export default function Acquisition() {
                   disabled={!canWrite || !deploymentProfileId || !connectionId || !creativeId || (platform === "meta_ads" && !facebookPageId)}
                   loading={requestDeployment.isPending}
                 >
-                  Request second-person approval
+                  Send for approval
                 </ActionButton>
               </form>
             </Panel>
@@ -1069,7 +1069,7 @@ export default function Acquisition() {
                             })
                           }
                         >
-                          Retry read-back deliberately
+                          Check the live page again
                         </ActionButton>
                       ) : null}
                     </div>
