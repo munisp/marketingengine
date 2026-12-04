@@ -342,7 +342,7 @@ export const advancedSeoRouter = createRouter({
     await findSeoSite(input.workspaceId, input.siteId);
     const project = await getDb().query.seoProjects.findFirst({ where: and(eq(seoProjects.id, input.projectId), eq(seoProjects.workspaceId, input.workspaceId)) });
     if (!project) throw new TRPCError({ code: "NOT_FOUND", message: "SEO project not found" });
-    if (project.status !== "published" || !project.reviewedBy || project.reviewedBy === project.createdBy || !project.draft) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A draft approved by a second workspace administrator is required before CMS deployment" });
+    if (project.status !== "published" || !project.reviewedBy || (project.reviewedBy === project.createdBy && !project.selfApproved) || !project.draft) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A draft approved by a second workspace administrator is required before CMS deployment" });
     const [deployment] = await getDb().insert(seoDeployments).values({
       workspaceId: input.workspaceId, siteId: input.siteId, projectId: project.id, provider: "wordpress", status: "draft", idempotencyKey: input.idempotencyKey,
       requestedBy: ctx.user.id, reviewedBy: project.reviewedBy,
@@ -361,7 +361,7 @@ export const advancedSeoRouter = createRouter({
     const site = await findSeoSite(input.workspaceId, input.siteId);
     const deployment = await getDb().query.seoDeployments.findFirst({ where: and(eq(seoDeployments.id, input.deploymentId), eq(seoDeployments.workspaceId, input.workspaceId), eq(seoDeployments.siteId, input.siteId)) });
     if (!deployment || !["draft", "failed"].includes(deployment.status)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Only a prepared or deliberately retried failed deployment can be submitted" });
-    if (!deployment.reviewedBy || deployment.reviewedBy === deployment.requestedBy) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Independent administrator approval is missing" });
+    if (!deployment.reviewedBy || (deployment.reviewedBy === deployment.requestedBy && !deployment.selfApproved)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Independent administrator approval is missing" });
     const request = deployment.requestPayload as { title?: unknown; html?: unknown };
     if (typeof request.title !== "string" || typeof request.html !== "string") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Deployment content is incomplete" });
     let externalCallMade = false;

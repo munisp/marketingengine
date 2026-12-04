@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
+import { lookup as lookupCallback } from "node:dns";
+import http from "node:http";
+import https from "node:https";
+import type { LookupFunction } from "node:net";
+import { Readable } from "node:stream";
 import { isIP } from "node:net";
 import { validateStructuredData, type SeoIssue } from "@contracts/advanced-seo";
 
@@ -48,7 +53,7 @@ export type CrawlResult = {
   truncated: boolean;
 };
 
-function blockedAddress(address: string): boolean {
+export function blockedAddress(address: string): boolean {
   const normalized = address.toLowerCase().split("%")[0]!;
   if (normalized === "::1" || normalized === "::" || normalized.startsWith("fe80:") || normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
   if (normalized.startsWith("::ffff:")) return blockedAddress(normalized.slice(7));
@@ -100,6 +105,46 @@ async function readBounded(response: Response, maxBytes: number): Promise<string
   return new TextDecoder().decode(merged);
 }
 
+// The address check happens again inside the socket's own DNS lookup, so the connection can only go to an address
+// that was just verified. Checking a URL and then letting fetch() resolve it a second time leaves a DNS-rebinding
+// window (a hostname that answers with a public IP for the check and a private one for the connection).
+export const guardedLookup: LookupFunction = (hostname, options, callback) => {
+  lookupCallback(hostname, { ...options, all: true, verbatim: true }, (error, addresses) => {
+    if (error) return callback(error, "", 4);
+    const list = addresses as unknown as { address: string; family: number }[];
+    const blocked = list.find(({ address }) => blockedAddress(address));
+    if (!list.length || blocked) {
+      const refused = Object.assign(new Error(`Refused to connect to a private, local or reserved address (${hostname})`), { code: "EADDRBLOCKED" });
+      return callback(refused, "", 4);
+    }
+    if ((options as { all?: boolean }).all) return (callback as unknown as (e: null, a: typeof list) => void)(null, list);
+    callback(null, list[0]!.address, list[0]!.family);
+  });
+};
+
+function guardedGet(url: string, headers: Record<string, string>, timeoutMs: number): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const client = target.protocol === "https:" ? https : http;
+    const request = client.request(target, { method: "GET", headers: { ...headers, "accept-encoding": "identity" }, lookup: guardedLookup }, (incoming) => {
+      clearTimeout(timer);
+      const responseHeaders = new Headers();
+      for (const [name, value] of Object.entries(incoming.headers)) {
+        if (value === undefined) continue;
+        if (Array.isArray(value)) value.forEach((item) => responseHeaders.append(name, item));
+        else responseHeaders.set(name, String(value));
+      }
+      const status = incoming.statusCode ?? 502;
+      const body = [204, 205, 304].includes(status) ? null : (Readable.toWeb(incoming) as ReadableStream<Uint8Array>);
+      if (!body) incoming.resume();
+      resolve(new Response(body, { status, headers: responseHeaders }));
+    });
+    const timer = setTimeout(() => request.destroy(new Error(`timed out after ${timeoutMs} ms`)), timeoutMs);
+    request.on("error", (error) => { clearTimeout(timer); reject(error); });
+    request.end();
+  });
+}
+
 export async function fetchPublicResource(input: { url: string; timeoutMs?: number; maxBytes?: number; accept?: string }) {
   let current = (await assertPublicHttpUrl(input.url)).toString();
   const redirectChain: string[] = [];
@@ -107,11 +152,10 @@ export async function fetchPublicResource(input: { url: string; timeoutMs?: numb
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects += 1) {
     let response: Response;
     try {
-      response = await fetch(current, {
-        redirect: "manual",
-        signal: AbortSignal.timeout(input.timeoutMs ?? 12_000),
-        headers: { accept: input.accept ?? "text/html,application/xhtml+xml,application/xml,text/xml,text/plain", "user-agent": "MarketingEngineTechnicalAudit/1.0" },
-      });
+      response = await guardedGet(current, {
+        accept: input.accept ?? "text/html,application/xhtml+xml,application/xml,text/xml,text/plain",
+        "user-agent": "MarketingEngineTechnicalAudit/1.0",
+      }, input.timeoutMs ?? 12_000);
     } catch (error) {
       throw new Error(`The authorized page could not be fetched: ${error instanceof Error ? error.message : "network error"}`);
     }

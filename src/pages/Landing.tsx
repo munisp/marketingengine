@@ -12,7 +12,7 @@ import {
   Warehouse,
   UsersRound,
 } from "lucide-react";
-import { LOGIN_PATH } from "@/const";
+import { LOGIN_PATH, SIGNUP_PATH } from "@/const";
 import "./landing.css";
 
 // Public page for visitors who are not signed in (Keycloak mode). Sign-in is a full page load
@@ -47,10 +47,18 @@ const features = [
   { icon: BarChart3, title: "Exports", body: "Export the ledger as CSV whenever finance needs the numbers." },
 ];
 
-function SignIn({ className = "" }: { className?: string }) {
+function SignIn({ className = "", secondary = false }: { className?: string; secondary?: boolean }) {
   return (
-    <a href={LOGIN_PATH} className={`action-button action-primary landing-cta ${className}`}>
-      Sign in<ArrowUpRight className="size-4" />
+    <a href={LOGIN_PATH} className={`action-button ${secondary ? "landing-secondary" : "action-primary landing-cta"} ${className}`}>
+      Sign in{secondary ? null : <ArrowUpRight className="size-4" />}
+    </a>
+  );
+}
+
+function CreateAccount({ className = "" }: { className?: string }) {
+  return (
+    <a href={SIGNUP_PATH} className={`action-button action-primary landing-cta ${className}`}>
+      Create account<ArrowUpRight className="size-4" />
     </a>
   );
 }
@@ -63,7 +71,10 @@ export default function Landing() {
           <span className="brand-symbol" aria-hidden="true"><i /><i /><i /></span>
           <span>MARKETING<br />ENGINE</span>
         </a>
-        <SignIn />
+        <div className="landing-actions">
+          <SignIn secondary />
+          <CreateAccount />
+        </div>
       </header>
 
       <main>
@@ -75,7 +86,8 @@ export default function Landing() {
             campaign agents help without giving them unrestricted write access.
           </p>
           <div className="landing-actions">
-            <SignIn />
+            <CreateAccount />
+            <SignIn secondary />
             <a href="#features" className="action-button landing-secondary">See what's inside</a>
           </div>
         </section>
@@ -105,9 +117,12 @@ export default function Landing() {
         </section>
 
         <section className="landing-close">
-          <h2>Access is by invitation.</h2>
-          <p>Ask your workspace admin for an account, then sign in to open your workspace.</p>
-          <SignIn />
+          <h2>Start with your own workspace.</h2>
+          <p>Create a free account with your email. Your team can join by invitation.</p>
+          <div className="landing-actions">
+            <CreateAccount />
+            <SignIn secondary />
+          </div>
         </section>
       </main>
 

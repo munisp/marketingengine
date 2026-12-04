@@ -36,6 +36,7 @@ import {
 import { requireTenantSecret } from "./providers/tenant";
 import { getDb } from "./queries/connection";
 import { storage } from "./lib/storage";
+import { mustBeSomeoneElse } from "./lib/super-admin";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const leadInput = workspaceInput.extend({
@@ -83,7 +84,7 @@ async function requireApprovedCreative(
     !creative.ownerId ||
     !creative.reviewedBy ||
     !creative.reviewedAt ||
-    creative.reviewedBy === creative.ownerId ||
+    (creative.reviewedBy === creative.ownerId && !creative.selfApproved) ||
     !creative.prompt
   )
     throw new TRPCError({
@@ -230,6 +231,7 @@ export const acquisitionRouter = createRouter({
         ownerId: creatives.ownerId,
         reviewedBy: creatives.reviewedBy,
         reviewedAt: creatives.reviewedAt,
+        selfApproved: creatives.selfApproved,
         storageKey: creatives.storageKey,
       })
       .from(creatives)
@@ -246,7 +248,7 @@ export const acquisitionRouter = createRouter({
         creative.ownerId !== null &&
         creative.reviewedBy !== null &&
         creative.reviewedAt !== null &&
-        creative.reviewedBy !== creative.ownerId
+        (creative.reviewedBy !== creative.ownerId || creative.selfApproved)
       ),
       profiles,
       connections: connectionRows.map(row => ({
@@ -524,7 +526,7 @@ export const acquisitionRouter = createRouter({
         input.workspaceId,
         input.deploymentId
       );
-      if (deployment.requestedBy === ctx.user!.id)
+      if (mustBeSomeoneElse(deployment.requestedBy, ctx.user!))
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "A second workspace member must approve campaign creation",

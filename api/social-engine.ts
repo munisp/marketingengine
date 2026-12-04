@@ -112,7 +112,7 @@ export async function dispatchSocialPost(workspaceId: number, postId: number, ac
       message: "This post already has a provider submission; no new publish or schedule request was made.",
     };
   }
-  if (existing.status !== "approved" || !existing.approvedBy || existing.approvedBy === existing.createdBy) {
+  if (existing.status !== "approved" || !existing.approvedBy || (existing.approvedBy === existing.createdBy && !existing.selfApproved)) {
     throw new TRPCError({
       code: "PRECONDITION_FAILED",
       message: "Only an independently approved, unpublished post can be dispatched once",

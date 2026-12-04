@@ -14,6 +14,9 @@ import {
 } from "@db/pg-schema";
 import { recordAudit } from "./audit";
 import {
+  createPostizConnectLink,
+  enabledPostizConnectProviders,
+  type PostizConnectProvider,
   listPostizIntegrations,
   listPostizPosts,
   readPostizAnalytics,
@@ -46,6 +49,27 @@ async function requireChannel(workspaceId: number, channelId: number) {
   });
   if (!channel) throw new TRPCError({ code: "NOT_FOUND", message: "Postiz channel not found in this workspace" });
   return channel;
+}
+
+// A one-time sign-in link that connects the client's own social account to this workspace's Postiz
+// organization. The link is created with the workspace's own Postiz key, so the account can only land there.
+export async function startPostizChannelConnect(workspaceId: number, connectionId: number, provider: PostizConnectProvider, actorId: number) {
+  await requireActiveWorkspace(workspaceId);
+  if (!enabledPostizConnectProviders().some(item => item.id === provider)) {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This platform is not switched on for connecting yet. Ask the 54link team to configure it." });
+  }
+  const { connection, secret } = await requirePostizConnection(workspaceId, connectionId);
+  let externalCallMade = false;
+  const url = await createPostizConnectLink({ connection, secret, provider, onExternalCall: () => { externalCallMade = true; } });
+  await recordAudit({
+    workspaceId,
+    actorId,
+    action: "postiz.channel_connect_started",
+    entityType: "connection",
+    entityId: connectionId,
+    metadata: { provider, externalCallMade, linkHost: new URL(url).host, linkStored: false },
+  });
+  return { url, expiresInSeconds: 3600 };
 }
 
 export async function synchronizePostizChannels(workspaceId: number, connectionId: number, actorId: number) {

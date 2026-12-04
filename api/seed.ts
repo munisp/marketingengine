@@ -80,9 +80,8 @@ export async function ensureUserWorkspace(user: User): Promise<Workspace[]> {
     isDemo: false,
   });
   if (!workspace) throw new Error("Unable to provision workspace");
-  await withTenantTransaction({ workspaceId: workspace.id, userId: user.id }, () => (
-    seedWorkspace(workspace.id, [user])
-  ));
+  // A client's own workspace starts empty: demo figures under the client's own name were easy to mistake for
+  // real results (black-box test 2026-12-04, F4). The Northstar Demo workspace still shows a full example.
   return [workspace];
 }
 

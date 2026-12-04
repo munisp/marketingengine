@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from "react";
-import { BarChart3, CalendarDays, Inbox, RefreshCw, Send, ShieldCheck, Webhook } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { BarChart3, CalendarDays, Inbox, Link2, RefreshCw, Send, ShieldCheck, Webhook } from "lucide-react";
 import { Link } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { useWorkspace } from "@/components/product/workspace-provider";
-import { ActionButton, EmptyState, ErrorState, Field, LoadingState, Notice, PageTitle, Panel, StatusBadge } from "@/components/product/ui";
+import { ActionButton, EmptyState, ErrorState, Field, LoadingState, Notice, PageTitle, Panel, StatusBadge, Localized } from "@/components/product/ui";
 import { dateLabel } from "@/lib/format";
 
 type Tab = "compose" | "calendar" | "analytics" | "channels" | "inbox";
@@ -49,6 +49,25 @@ export default function Social() {
   const reconcileReceipt = trpc.social.reconcilePostizReceipt.useMutation({ onSuccess: result => succeeded(result.message), onError });
   const syncAnalytics = trpc.social.syncPostizAnalytics.useMutation({ onSuccess: result => succeeded(result.message), onError });
   const cancel = trpc.social.cancel.useMutation({ onSuccess: result => succeeded(result.message), onError });
+  const [connectVia, setConnectVia] = useState<number | null>(null);
+  const [connectWaiting, setConnectWaiting] = useState<{ connectionId: number; label: string } | null>(null);
+  const platforms = trpc.social.connectablePlatforms.useQuery(
+    { workspaceId: workspaceId ?? 0 },
+    { enabled: workspaceId !== null && isAdmin && !readOnlyDemo, retry: false },
+  );
+  const startConnect = trpc.social.startChannelConnect.useMutation();
+  // When the client comes back to this tab after signing in on the platform, pick up the new channel.
+  useEffect(() => {
+    if (!connectWaiting || workspaceId === null) return;
+    const onFocus = () => {
+      syncChannels.mutate({ workspaceId, connectionId: connectWaiting.connectionId }, {
+        onSuccess: () => { setNotice(`Channels refreshed. If your ${connectWaiting.label} account is not listed yet, finish the steps in the other window and click Sync channels.`); setError(""); },
+      });
+      setConnectWaiting(null);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [connectWaiting, workspaceId]);
 
   if (overview.isLoading) return <LoadingState label="Loading social publishing evidence…" />;
   if (overview.error) return <ErrorState error={overview.error} />;
@@ -98,6 +117,28 @@ export default function Social() {
     setSettingsText("{}");
   };
 
+  const connectablePostiz = data.postizConnections.filter(connection => connection.status === "connected");
+  const connectConnectionId = connectVia ?? connectablePostiz[0]?.id ?? null;
+  const connectPlatform = (platform: { id: string; label: string }) => {
+    if (connectConnectionId === null) return;
+    // Open the window during the click so pop-up blockers allow it, then point it at the platform's sign-in.
+    const popup = window.open("", "_blank");
+    if (popup) { popup.opener = null; popup.document.title = `Connecting ${platform.label}…`; }
+    startConnect.mutate(
+      { workspaceId, connectionId: connectConnectionId, provider: platform.id as never },
+      {
+        onSuccess: result => {
+          if (popup && !popup.closed) popup.location.href = result.url;
+          else window.location.assign(result.url);
+          setConnectWaiting({ connectionId: connectConnectionId, label: platform.label });
+          setNotice(`Sign in to ${platform.label} in the new window and allow access. When it says the channel was added, close it and come back here.`);
+          setError("");
+        },
+        onError: failure => { popup?.close(); onError(failure); },
+      },
+    );
+  };
+
   const connectedDestinations = data.connections.filter(connection => connection.status === "connected").length
     + data.channels.filter(channel => !channel.disabled && data.postizConnections.some(connection => connection.id === channel.connectionId && connection.status === "connected")).length;
 
@@ -110,7 +151,7 @@ export default function Social() {
         actions={<Link className="button button-secondary" to="/operations">Configure social providers</Link>}
       />
       {readOnlyDemo ? <Notice title="Read-only evidence view">The public demo cannot create drafts, approve posts, call providers, rotate webhooks, or synchronize observations.</Notice> : null}
-      <Notice title="Discovered support, not a hardcoded platform claim">Direct Meta remains text/link only. Postiz support comes from the channels and schemas returned by each tenant account. A channel or scheduled response is not proof of publication; webhook receipts are reconciled through the Postiz API before becoming publication evidence.</Notice>
+      <Notice title="How publishing works"><Localized text="Connect your accounts under Connected accounts. A post goes out only after it is approved. Scheduled means the post is queued with the platform; Published means we checked that it is live." /></Notice>
       {notice ? <Notice tone="info" title="Social operation">{notice}</Notice> : null}
       {error ? <Notice tone="error" title="Social operation did not complete">{error}</Notice> : null}
       {webhookCallback ? <Notice tone="warning" title="One-time Postiz callback URL"><p>Postiz webhook signatures are not assumed. This secret-path receipt is only a hint; publication still requires API reconciliation.</p><code className="break-all">{webhookCallback}</code><div><ActionButton variant="secondary" onClick={async () => { await navigator.clipboard.writeText(webhookCallback); setNotice("Callback URL copied. It will not be shown again after this page state is cleared."); }}>Copy callback URL</ActionButton></div></Notice> : null}
@@ -122,7 +163,7 @@ export default function Social() {
         <div><span>Verified / published</span><strong>{data.summary.verified}</strong></div>
       </div>
       <div className="tab-list" role="tablist" aria-label="Social publishing views">
-        {(["compose", "calendar", "analytics", "channels", "inbox"] as Tab[]).map(item => <button key={item} role="tab" aria-selected={tab === item} className={tab === item ? "tab-active" : ""} onClick={() => setTab(item)}>{item === "compose" ? "Compose" : item === "calendar" ? "Scheduled & published" : item === "analytics" ? "Post results" : item === "channels" ? "Connected accounts" : "Comment inbox"}</button>)}
+        {(["compose", "calendar", "analytics", "channels", "inbox"] as Tab[]).map(item => <button key={item} role="tab" aria-selected={tab === item} className={tab === item ? "tab-active" : ""} onClick={() => setTab(item)}><Localized text={item === "compose" ? "Compose" : item === "calendar" ? "Scheduled & published" : item === "analytics" ? "Post results" : item === "channels" ? "Connected accounts" : "Comment inbox"} /></button>)}
       </div>
 
       {tab === "compose" ? <div className="seo-two-column">
@@ -158,7 +199,7 @@ export default function Social() {
       </div> : null}
 
       {tab === "calendar" ? <Panel>
-        <div className="panel-heading"><div><span className="eyebrow">Local plans and normalized provider evidence</span><h2>Publishing ledger ({data.posts.length})</h2></div><CalendarDays className="size-5 text-[var(--cyan)]" /></div>
+        <div className="panel-heading"><div><span className="eyebrow">Local plans and normalized provider evidence</span><h2>Posts ({data.posts.length})</h2></div><CalendarDays className="size-5 text-[var(--cyan)]" /></div>
         {data.posts.length ? <div className="table-scroll"><table><thead><tr><th>Post</th><th>Schedule</th><th>Status</th><th>Provider evidence</th><th>Actions</th></tr></thead><tbody>{data.posts.map(post => <tr key={post.id}>
           <td><strong>#{post.id} · {post.postizChannelId ? `Postiz channel ${post.postizChannelId}` : "Direct Meta"}</strong><small>{post.body.slice(0, 180)}{post.body.length > 180 ? "…" : ""}</small>{post.linkUrl ? <a href={post.linkUrl} target="_blank" rel="noreferrer">Linked destination</a> : null}</td>
           <td>{post.scheduledFor ? dateLabel(post.scheduledFor) : "Manual after approval"}<small>Created {dateLabel(post.createdAt)}</small></td>
@@ -177,18 +218,27 @@ export default function Social() {
       </Panel> : null}
 
       {tab === "analytics" ? <>
-        <Notice title="Provider observations are not warehouse revenue">Metrics retain their Postiz label, date, scope, aggregation, ratio and non-daily semantics. They are never inserted as spend, conversions, customers, revenue, or incrementality facts.</Notice>
+        <Notice title="Post results are platform numbers"><Localized text="Likes, views and reach come from each platform as reported. They are shown here as they are, and are not counted as sales or revenue." /></Notice>
         <Panel>
           <div className="panel-heading"><div><span className="eyebrow">Dated provider-labelled observations</span><h2>Social analytics ({data.metrics.length})</h2></div><BarChart3 className="size-5 text-[var(--cyan)]" /></div>
           <div className="button-row">{data.channels.filter(channel => !channel.disabled).map(channel => <ActionButton key={channel.id} variant="secondary" disabled={!canWrite} loading={syncAnalytics.isPending && syncAnalytics.variables?.channelId === channel.id && !syncAnalytics.variables.postId} onClick={() => syncAnalytics.mutate({ workspaceId, channelId: channel.id, days: 30 })}>Sync {channel.displayName} · 30 days</ActionButton>)}</div>
-          {data.metrics.length ? <div className="table-scroll"><table><thead><tr><th>Date / observed</th><th>Scope</th><th>Provider metric</th><th>Value</th><th>Semantics</th></tr></thead><tbody>{data.metrics.map(metric => <tr key={metric.id}><td>{metric.metricDate}<small>{dateLabel(metric.observedAt)}</small></td><td>{metric.scopeType}<small>{metric.scopeId}</small></td><td>Postiz · {metric.metricKey}</td><td>{metric.metricValue}</td><td>{metric.aggregation}{metric.ratio ? " · ratio" : ""}{metric.notDaily ? " · non-daily" : ""}<small>No revenue fact created</small></td></tr>)}</tbody></table></div> : <EmptyState title="No synchronized social analytics" description="Use a channel button above or Sync post analytics on a reconciled published ledger entry. Empty provider responses remain empty evidence." />}
+          {data.metrics.length ? <div className="table-scroll"><table><thead><tr><th>Date / observed</th><th>Scope</th><th>Provider metric</th><th>Value</th><th>Semantics</th></tr></thead><tbody>{data.metrics.map(metric => <tr key={metric.id}><td>{metric.metricDate}<small>{dateLabel(metric.observedAt)}</small></td><td>{metric.scopeType}<small>{metric.scopeId}</small></td><td>Postiz · {metric.metricKey}</td><td>{metric.metricValue}</td><td>{metric.aggregation}{metric.ratio ? " · ratio" : ""}{metric.notDaily ? " · non-daily" : ""}<small>No revenue fact created</small></td></tr>)}</tbody></table></div> : <EmptyState title="No synchronized social analytics" description="Use a channel button above, or Sync post analytics on a published post. If the platform returns nothing, nothing is shown." />}
         </Panel>
       </> : null}
 
       {tab === "channels" ? <>
+        {isAdmin && !readOnlyDemo ? <Panel>
+          <div className="panel-heading"><div><span className="eyebrow"><Localized text="Your own accounts, your own sign-in" /></span><h2><Localized text="Connect a social account" /></h2></div><Link2 className="size-5 text-[var(--cyan)]" /></div>
+          <p className="selection-copy"><Localized text="Choose a platform, sign in with your own account on the platform's page and allow access. Your password is never shared with us, and you can disconnect at any time." /></p>
+          {connectablePostiz.length > 1 ? <Field label="Publishing account"><select value={connectConnectionId ?? ""} onChange={event => setConnectVia(Number(event.target.value))}>{connectablePostiz.map(connection => <option key={connection.id} value={connection.id}>{connection.accountName}</option>)}</select></Field> : null}
+          {!connectablePostiz.length ? <EmptyState title="Social publishing is not set up yet" description="The 54link team needs to switch on social publishing for this workspace before accounts can be connected." />
+            : platforms.data?.length ? <div className="button-row">{platforms.data.map(platform => <ActionButton key={platform.id} variant="secondary" loading={startConnect.isPending && startConnect.variables?.provider === platform.id} onClick={() => connectPlatform(platform)}>Connect {platform.label}</ActionButton>)}</div>
+            : <EmptyState title="No platforms switched on yet" description="The 54link team switches platforms on as their apps are approved." />}
+          <p className="selection-copy"><Localized text="Telegram and Bluesky are connected by the 54link team for now." /></p>
+        </Panel> : null}
         <Panel>
-          <div className="panel-heading"><div><span className="eyebrow">Tenant account discovery and one-time callback tokens</span><h2>Postiz connections</h2></div><Webhook className="size-5 text-[var(--cyan)]" /></div>
-          {data.postizConnections.length ? <div className="table-scroll"><table><thead><tr><th>Connection</th><th>Channels</th><th>Discovery</th><th>Webhook tokens</th><th>Actions</th></tr></thead><tbody>{data.postizConnections.map(connection => <tr key={connection.id}><td><strong>{connection.accountName}</strong><StatusBadge value={connection.status} /></td><td>{data.channels.filter(channel => channel.connectionId === connection.id).length}</td><td>{connection.lastSyncAt ? dateLabel(connection.lastSyncAt) : "Never synchronized"}</td><td>{data.webhookTokens.filter(token => token.connectionId === connection.id && !token.revokedAt).map(token => <span key={token.id}>Active · {token.tokenPrefix}…<small>{token.lastReceivedAt ? `Last receipt ${dateLabel(token.lastReceivedAt)}` : "No receipt"}</small></span>)}{data.webhookTokens.every(token => token.connectionId !== connection.id || token.revokedAt) ? "No active token" : null}</td><td><div className="inline-actions"><ActionButton variant="secondary" disabled={!canWrite || connection.status !== "connected"} loading={syncChannels.isPending && syncChannels.variables?.connectionId === connection.id} onClick={() => syncChannels.mutate({ workspaceId, connectionId: connection.id })}><RefreshCw className="size-4" />Sync channels</ActionButton><ActionButton variant="secondary" disabled={!isAdmin || connection.status !== "connected"} onClick={() => createWebhook.mutate({ workspaceId, connectionId: connection.id })}>New callback link</ActionButton>{data.webhookTokens.filter(token => token.connectionId === connection.id && !token.revokedAt).map(token => <ActionButton key={token.id} variant="danger" disabled={!isAdmin} onClick={() => revokeWebhook.mutate({ workspaceId, tokenId: token.id })}>Revoke {token.tokenPrefix}…</ActionButton>)}</div></td></tr>)}</tbody></table></div> : <EmptyState title="No Postiz connection" description="Add an encrypted Postiz API key or OAuth token in Operations, run its provider test, then discover its actual channels here." />}
+          <div className="panel-heading"><div><span className="eyebrow">Find your channels</span><h2>Postiz connections</h2></div><Webhook className="size-5 text-[var(--cyan)]" /></div>
+          {data.postizConnections.length ? <div className="table-scroll"><table><thead><tr><th>Connection</th><th>Channels</th><th>Discovery</th><th>Webhook tokens</th><th>Actions</th></tr></thead><tbody>{data.postizConnections.map(connection => <tr key={connection.id}><td><strong>{connection.accountName}</strong><StatusBadge value={connection.status} /></td><td>{data.channels.filter(channel => channel.connectionId === connection.id).length}</td><td>{connection.lastSyncAt ? dateLabel(connection.lastSyncAt) : "Never synchronized"}</td><td>{data.webhookTokens.filter(token => token.connectionId === connection.id && !token.revokedAt).map(token => <span key={token.id}>Active · {token.tokenPrefix}…<small>{token.lastReceivedAt ? `Last receipt ${dateLabel(token.lastReceivedAt)}` : "No receipt"}</small></span>)}{data.webhookTokens.every(token => token.connectionId !== connection.id || token.revokedAt) ? "No active token" : null}</td><td><div className="inline-actions"><ActionButton variant="secondary" disabled={!canWrite || connection.status !== "connected"} loading={syncChannels.isPending && syncChannels.variables?.connectionId === connection.id} onClick={() => syncChannels.mutate({ workspaceId, connectionId: connection.id })}><RefreshCw className="size-4" />Sync channels</ActionButton><ActionButton variant="secondary" disabled={!isAdmin || connection.status !== "connected"} onClick={() => createWebhook.mutate({ workspaceId, connectionId: connection.id })}>New callback link</ActionButton>{data.webhookTokens.filter(token => token.connectionId === connection.id && !token.revokedAt).map(token => <ActionButton key={token.id} variant="danger" disabled={!isAdmin} onClick={() => revokeWebhook.mutate({ workspaceId, tokenId: token.id })}>Revoke {token.tokenPrefix}…</ActionButton>)}</div></td></tr>)}</tbody></table></div> : <EmptyState title="No Postiz connection" description="Add your Postiz key in Operations, run its connection test, then find your channels here." />}
         </Panel>
         <Panel>
           <div className="panel-heading"><div><span className="eyebrow">Actual integration records and settings schemas</span><h2>Discovered channels ({data.channels.length})</h2></div></div>
@@ -201,10 +251,10 @@ export default function Social() {
       </> : null}
 
       {tab === "inbox" ? <>
-        <Notice title="Comments are not permission or revenue">Synchronized direct-Meta comments are provider observations. They do not create CRM leads, marketing consent, customers, sales, revenue, or attribution.</Notice>
+        <Notice title="Comments"><Localized text="Comments on your Facebook Page posts appear here. A comment is not a lead or a sale, and does not give permission to message the person." /></Notice>
         <Panel>
           <div className="panel-heading"><div><span className="eyebrow">Bounded provider comment archive</span><h2>Comment inbox ({data.inbox.length})</h2></div><Inbox className="size-5 text-[var(--cyan)]" /></div>
-          {data.inbox.length ? <div className="archive-list">{data.inbox.map(item => <div className="archive-row" key={item.id}><span><strong>{item.authorName ?? "Provider author name unavailable"}</strong><small>Post #{item.socialPostId} · {item.providerCreatedAt ? dateLabel(item.providerCreatedAt) : "Provider time unavailable"}</small><p>{item.message}</p></span><code>{item.externalCommentId}</code></div>)}</div> : <EmptyState title="No synchronized comments" description="Use Sync comments on a provider-accepted direct-Meta ledger entry. One bounded provider page is read per deliberate synchronization." />}
+          {data.inbox.length ? <div className="archive-list">{data.inbox.map(item => <div className="archive-row" key={item.id}><span><strong>{item.authorName ?? "Provider author name unavailable"}</strong><small>Post #{item.socialPostId} · {item.providerCreatedAt ? dateLabel(item.providerCreatedAt) : "Provider time unavailable"}</small><p>{item.message}</p></span><code>{item.externalCommentId}</code></div>)}</div> : <EmptyState title="No synchronized comments" description="Use Sync comments on a post published directly to Meta. Each sync reads one page of comments." />}
         </Panel>
       </> : null}
     </div>

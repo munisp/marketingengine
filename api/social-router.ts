@@ -20,9 +20,11 @@ import {
   reconcilePostizPost,
   reconcilePostizWebhookEvent,
   revokePostizWebhookToken,
+  startPostizChannelConnect,
   synchronizePostizAnalytics,
   synchronizePostizChannels,
 } from "./postiz-engine";
+import { enabledPostizConnectProviders, postizConnectIds } from "./providers/postiz";
 import {
   dispatchSocialPost,
   socialContentHash,
@@ -30,6 +32,7 @@ import {
   verifySocialPost,
 } from "./social-engine";
 import { getDb } from "./queries/connection";
+import { mustBeSomeoneElse } from "./lib/super-admin";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const postInput = workspaceInput.extend({ postId: z.number().int().positive() });
@@ -206,7 +209,7 @@ export const socialRouter = createRouter({
   approve: authedQuery.input(postInput).mutation(async ({ ctx, input }) => {
     await assertWorkspaceWrite(ctx, input.workspaceId);
     const post = await requirePost(input.workspaceId, input.postId);
-    if (post.createdBy === ctx.user!.id) {
+    if (mustBeSomeoneElse(post.createdBy, ctx.user!)) {
       throw new TRPCError({ code: "FORBIDDEN", message: "A second workspace member must approve social publication" });
     }
     if (post.scheduledFor && post.scheduledFor <= new Date()) {
@@ -253,6 +256,16 @@ export const socialRouter = createRouter({
   syncPostizChannels: authedQuery.input(connectionInput).mutation(async ({ ctx, input }) => {
     await assertWorkspaceWrite(ctx, input.workspaceId);
     return synchronizePostizChannels(input.workspaceId, input.connectionId, ctx.user!.id);
+  }),
+
+  connectablePlatforms: authedQuery.input(workspaceInput).query(async ({ ctx, input }) => {
+    await assertWorkspaceRead(ctx, input.workspaceId);
+    return enabledPostizConnectProviders().map(item => ({ id: item.id, label: item.label }));
+  }),
+
+  startChannelConnect: authedQuery.input(connectionInput.extend({ provider: z.enum(postizConnectIds) })).mutation(async ({ ctx, input }) => {
+    await assertWorkspaceAdmin(ctx, input.workspaceId);
+    return startPostizChannelConnect(input.workspaceId, input.connectionId, input.provider, ctx.user!.id);
   }),
 
   createPostizWebhook: authedQuery.input(connectionInput).mutation(async ({ ctx, input }) => {

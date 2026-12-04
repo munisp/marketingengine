@@ -5,7 +5,7 @@ import { useWorkspace } from "@/components/product/workspace-provider";
 import { useOverview } from "@/hooks/use-overview";
 import { AnalyticsControls } from "@/components/product/analytics-controls";
 import { ChannelChart, PerformanceChart } from "@/components/product/charts";
-import { Bar, DotField, EmptyState, ErrorState, LoadingState, Notice, PageTitle, Panel, StatusBadge } from "@/components/product/ui";
+import { Bar, DotField, EmptyState, ErrorState, LoadingState, Notice, PageTitle, Panel, StatusBadge, Localized } from "@/components/product/ui";
 import { change, dateLabel, money, multiple, number, percent, titleCase } from "@/lib/format";
 
 function Metric({ label, value, detail, emphasis = false }: { label: string; value: string; detail: string; emphasis?: boolean }) {
@@ -80,13 +80,13 @@ export default function Overview() {
         </Panel>
       </div>
       <Panel>
-        <div className="panel-heading"><div><span className="eyebrow">Campaign ledger</span><h2>Where return is created</h2></div><Link to="/campaigns" className="text-link">Manage campaigns<ArrowRight className="size-4" /></Link></div>
+        <div className="panel-heading"><div><span className="eyebrow">Campaigns</span><h2>Where return is created</h2></div><Link to="/campaigns" className="text-link">Manage campaigns<ArrowRight className="size-4" /></Link></div>
         <div className="table-scroll"><table><thead><tr><th>Campaign</th><th>Status</th><th>Spend</th><th>Revenue</th><th>ROAS</th><th>Net contribution</th><th>All-in ROI</th></tr></thead><tbody>{data.campaigns.map((row) => <tr key={row.campaign.id}><td><strong>{row.campaign.name}</strong><small>{titleCase(row.campaign.channel)}</small></td><td><StatusBadge value={row.campaign.status} /></td><td>{money(row.spend, currency)}</td><td>{money(row.revenue, currency)}</td><td>{multiple(row.roas)}</td><td className={row.netContribution < 0 ? "negative" : "positive"}>{money(row.netContribution, currency)}</td><td>{percent(row.trueRoi)}</td></tr>)}</tbody></table></div>
       </Panel>
       <section className="measurement-contract">
         <div><BookOpenCheck className="size-5" /><span className="eyebrow">Measurement contract</span><h2>Returns without the ROAS illusion.</h2></div>
         <dl><div><dt>Media ROI</dt><dd>(revenue − spend) ÷ spend</dd></div><div><dt>Net contribution</dt><dd>revenue − spend − operating cost</dd></div><div><dt>All-in ROI</dt><dd>net contribution ÷ (spend + operating cost)</dd></div></dl>
-        <div className="freshness"><ShieldCheck className="size-5" /><strong>Latest fact: {dateLabel(data.latestDataDate)}</strong><span>{number(data.performanceRows)} delivery rows · {number(data.revenueRows)} revenue rows · {number(data.costRows)} cost rows</span><button className="text-link" onClick={() => setDays(days === 90 ? 30 : 90)}>{days === 90 ? "Use 30-day view" : "See last 90 days"}<ArrowRight className="size-4" /></button></div>
+        <div className="freshness"><ShieldCheck className="size-5" /><strong>Latest fact: {dateLabel(data.latestDataDate)}</strong><span>{number(data.performanceRows)} delivery rows · {number(data.revenueRows)} revenue rows · {number(data.costRows)} cost rows</span><button className="text-link" onClick={() => setDays(days === 90 ? 30 : 90)}><Localized text={days === 90 ? "Use 30-day view" : "See last 90 days"} /><ArrowRight className="size-4" /></button></div>
       </section>
       <span className="sr-only">Workspace identifier {workspaceId}</span>
     </div>

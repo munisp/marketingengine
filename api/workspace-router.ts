@@ -23,8 +23,11 @@ import { ensureDemoWorkspace, ensureUserWorkspace } from "./seed";
 import { getDb, withSystemTransaction, withTenantTransaction } from "./queries/connection";
 import { provisionWorkspaceRecord } from "./queries/identity";
 import { recordAudit } from "./audit";
+import { publicAppUrl, sendInvitationEmail } from "./invitation-mail";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
+// Currencies a workspace can report in. New workspaces default to NGN (migration 0030).
+export const workspaceCurrencies = ["NGN", "USD", "EUR", "GBP", "GHS", "KES", "ZAR"] as const;
 
 export const workspaceRouter = createRouter({
   bootstrap: publicQuery.query(async ({ ctx }) => {
@@ -56,7 +59,7 @@ export const workspaceRouter = createRouter({
     .input(
       z.object({
         name: z.string().trim().min(2).max(160),
-        brandUrl: z.string().url().max(500).optional().or(z.literal("")),
+        brandUrl: z.string().url().max(500).refine((value) => /^https?:\/\//i.test(value), "Brand URL must start with http:// or https://").optional().or(z.literal("")),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -87,11 +90,12 @@ export const workspaceRouter = createRouter({
     .input(
       workspaceInput.extend({
         name: z.string().trim().min(2).max(160).optional(),
-        brandUrl: z.string().url().max(500).optional().or(z.literal("")),
+        brandUrl: z.string().url().max(500).refine((value) => /^https?:\/\//i.test(value), "Brand URL must start with http:// or https://").optional().or(z.literal("")),
         attributionModel: z
           .enum(["last_click", "first_click", "linear"])
           .optional(),
         monthlySpendCap: z.number().nonnegative().max(100_000_000).optional(),
+        currency: z.enum(workspaceCurrencies).optional(),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -103,6 +107,7 @@ export const workspaceRouter = createRouter({
           brandUrl: input.brandUrl,
           attributionModel: input.attributionModel,
           monthlySpendCap: input.monthlySpendCap?.toFixed(2),
+          currency: input.currency,
         })
         .where(eq(workspaces.id, input.workspaceId));
       await recordAudit({
@@ -111,7 +116,7 @@ export const workspaceRouter = createRouter({
         action: "workspace.settings_updated",
         entityType: "workspace",
         entityId: input.workspaceId,
-        metadata: { attributionModel: input.attributionModel },
+        metadata: { attributionModel: input.attributionModel, currency: input.currency },
       });
       return { ok: true };
     }),
@@ -168,20 +173,33 @@ export const workspaceRouter = createRouter({
           expiresAt,
         })
         .returning({ id: workspaceInvitations.id });
+      const acceptUrl = `${publicAppUrl(ctx.req.url)}/settings?invite=${encodeURIComponent(token)}`;
+      const workspace = await getDb().query.workspaces.findFirst({ where: eq(workspaces.id, input.workspaceId) });
+      const emailSent = await sendInvitationEmail({
+        to: email,
+        workspaceName: workspace?.name ?? "a workspace",
+        inviterName: ctx.user!.name ?? ctx.user!.email ?? "A colleague",
+        role: input.role,
+        acceptUrl,
+        expiresAt,
+      });
       await recordAudit({
         workspaceId: input.workspaceId,
         actorId: ctx.user!.id,
         action: "workspace.invitation_created",
         entityType: "workspace_invitation",
         entityId: invitation.id,
-        metadata: { email, role: input.role, emailSent: false },
+        metadata: { email, role: input.role, emailSent },
       });
       return {
         id: invitation.id,
         token,
+        acceptUrl,
+        emailSent,
         expiresAt,
-        message:
-          "Invitation created. Share the acceptance token through a trusted channel; no invitation email was sent.",
+        message: emailSent
+          ? `Invitation emailed to ${email}. You can also copy the link below and send it yourself.`
+          : "Invitation created. Copy the link below and send it to your colleague; email sending is not set up yet.",
       };
     }),
 
@@ -212,7 +230,7 @@ export const workspaceRouter = createRouter({
         throw new TRPCError({
           code: "PRECONDITION_FAILED",
           message:
-            "Your signed-in account needs a verified email before accepting an invitation",
+            "Verify your email address first: open the email Marketing Engine sent when you signed up, click the link, then accept again.",
         });
       const tokenHash = createHash("sha256").update(input.token).digest("hex");
       const result = await withSystemTransaction(null, () =>

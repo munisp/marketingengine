@@ -5,6 +5,40 @@ import type { TrpcContext } from "./context";
 import { log } from "./lib/logger";
 import { withSystemTransaction, withTenantTransaction } from "./queries/connection";
 
+type ValidationIssue = { code?: string; path?: unknown[]; message?: string; format?: string; minimum?: number | bigint; maximum?: number | bigint; origin?: string; values?: unknown[]; input?: unknown };
+
+function fieldLabel(path: unknown[] | undefined): string {
+  const name = [...(path ?? [])].reverse().find(part => typeof part === "string") as string | undefined;
+  if (!name) return "Input";
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function describeIssue(issue: ValidationIssue): string {
+  const text = issue.origin === "string";
+  switch (issue.code) {
+    case "invalid_format":
+      if (issue.format === "email") return "enter a valid email address";
+      if (issue.format === "url") return "enter a full web address, starting with https://";
+      return "is not in the expected format";
+    case "too_small":
+      return text ? `use at least ${issue.minimum} characters` : `must be at least ${issue.minimum}`;
+    case "too_big":
+      return text ? `use at most ${issue.maximum} characters` : `must be at most ${issue.maximum}`;
+    case "invalid_value":
+      return Array.isArray(issue.values) && issue.values.length <= 8 ? `choose one of: ${issue.values.join(", ")}` : "is not an allowed value";
+    case "invalid_type":
+      return issue.input === undefined ? "is required" : "has the wrong type";
+    default:
+      return issue.message ?? "is not valid";
+  }
+}
+
+export function friendlyValidationMessage(issues: unknown[]): string {
+  const parts = (issues as ValidationIssue[]).slice(0, 3).map(issue => `${fieldLabel(issue.path)}: ${describeIssue(issue)}`);
+  return `Please check the form. ${parts.join(". ")}${issues.length > 3 ? ` (and ${issues.length - 3} more)` : ""}.`;
+}
+
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
   // G9: a procedure that throws never reaches app.onError — the tRPC fetch
@@ -23,6 +57,12 @@ const t = initTRPC.context<TrpcContext>().create({
         error: error.message,
         stack: error.stack,
       });
+    }
+    // Input-validation failures used to reach the screen as raw schema JSON. Send one readable sentence
+    // instead (the structured issues stay available in data.fields for forms that want them).
+    const issues = (error.cause as { issues?: unknown } | undefined)?.issues;
+    if (error.code === "BAD_REQUEST" && Array.isArray(issues) && issues.length) {
+      return { ...shape, message: friendlyValidationMessage(issues), data: { ...shape.data, fields: issues.slice(0, 10) } };
     }
     return shape;
   },

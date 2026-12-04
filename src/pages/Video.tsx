@@ -252,7 +252,7 @@ export default function Video() {
       <PageTitle
         eyebrow="Post-to-video production"
         title="Approved content into auditable media runs."
-        description="Kimi creates an editable storyboard; a second administrator clears rights before any billable image, avatar, voice, transcription or motion-edit request. Object keys persist instead of expiring media URLs."
+        description="The AI creates an editable storyboard; a second administrator clears rights before any billable image, avatar, voice, transcription or motion-edit request. Object keys persist instead of expiring media URLs."
         actions={
           <ActionButton
             onClick={() => setCreateOpen(true)}
@@ -265,12 +265,11 @@ export default function Video() {
       />
       {!canWrite ? (
         <Notice title="Read-only production archive">
-          Sign in to create projects or deliberately run providers in your own
-          workspace.
+          Sign in to create projects or make videos in your own workspace.
         </Notice>
       ) : null}
       {message ? (
-        <Notice tone="info" title="Production ledger update">
+        <Notice tone="info" title="Video updated">
           {message}
         </Notice>
       ) : null}

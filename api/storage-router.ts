@@ -1,3 +1,4 @@
+import { ACTIVE_CONTENT_TYPES } from "./lib/local-storage";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
@@ -47,6 +48,9 @@ export const storageRouter = createRouter({
     creativeId: z.number().int().positive().optional(),
   })).mutation(async ({ ctx, input }) => {
     await assertWorkspaceWrite(ctx, input.workspaceId);
+    if (ACTIVE_CONTENT_TYPES.has(input.contentType.toLowerCase()) || /\.(html?|xhtml|svgz?|xml|js|mjs)$/i.test(input.name)) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "HTML, SVG, XML and script files cannot be uploaded. Export a PNG, JPEG, PDF or video instead." });
+    }
     if (!/^[A-Za-z0-9+/=\r\n]+$/.test(input.contentBase64)) {
       throw new TRPCError({ code: "BAD_REQUEST", message: "The file payload is not valid base64" });
     }

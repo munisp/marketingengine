@@ -8,6 +8,7 @@ import { getDb } from "./queries/connection";
 import { recordAudit } from "./audit";
 import { mutateGoogleCampaign, mutateMetaCampaign, type AdMutation } from "./providers/ads";
 import { ProviderConfigurationError, ProviderRequestError } from "./providers/http";
+import { mustBeSomeoneElse } from "./lib/super-admin";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 
@@ -85,7 +86,7 @@ export const approvalRouter = createRouter({
     const approval = await getDb().query.approvals.findFirst({ where: and(eq(approvals.id, input.approvalId), eq(approvals.workspaceId, input.workspaceId)) });
     if (!approval) throw new TRPCError({ code: "NOT_FOUND", message: "Approval not found" });
     if (approval.status !== "pending") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Only pending proposals can be reviewed" });
-    if (approval.requestedBy === ctx.user!.id) throw new TRPCError({ code: "FORBIDDEN", message: "A second person must review your proposal" });
+    if (mustBeSomeoneElse(approval.requestedBy, ctx.user!)) throw new TRPCError({ code: "FORBIDDEN", message: "A second person must review your proposal" });
     const executionLog = input.decision === "approved"
       ? "Payload independently reviewed. Execution remains a separate deliberate action subject to provider configuration, write enablement and final guardrail checks."
       : "Proposal rejected. No platform call was made.";

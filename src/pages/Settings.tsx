@@ -13,11 +13,13 @@ import {
   PageTitle,
   Panel,
   StatusBadge,
+  Localized,
 } from "@/components/product/ui";
 import { dateLabel, money, titleCase } from "@/lib/format";
 import { LifecycleSettings } from "@/components/product/lifecycle-settings";
 
 type Tab = "general" | "team" | "tokens" | "lifecycle" | "audit";
+const currencies = ["NGN", "USD", "EUR", "GBP", "GHS", "KES", "ZAR"] as const;
 
 export default function Settings() {
   const { workspaceId, workspace, isAdmin, selectWorkspace } = useWorkspace();
@@ -29,6 +31,7 @@ export default function Settings() {
     "last_click" | "first_click" | "linear"
   >("last_click");
   const [monthlySpendCap, setMonthlySpendCap] = useState("10000");
+  const [currency, setCurrency] = useState<(typeof currencies)[number]>("NGN");
   const [message, setMessage] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
@@ -41,8 +44,16 @@ export default function Settings() {
     Array<"metrics:write" | "costs:write" | "analytics:read">
   >(["metrics:write"]);
   const [newToken, setNewToken] = useState("");
-  const [invitationToken, setInvitationToken] = useState("");
-  const [acceptToken, setAcceptToken] = useState("");
+  const [invitationLink, setInvitationLink] = useState("");
+  // An invitation link opens /settings?invite=<token>: go straight to the team tab with the token filled in.
+  const [acceptToken, setAcceptToken] = useState(() =>
+    typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("invite") ?? ""
+  );
+  useEffect(() => {
+    if (!acceptToken || typeof window === "undefined" || !new URLSearchParams(window.location.search).has("invite")) return;
+    setTab("team");
+    setMessage("You have been invited to a workspace. Check the details and click Accept invitation.");
+  }, []);
   const members = trpc.workspace.members.useQuery(
     { workspaceId: workspaceId ?? 0 },
     { enabled: workspaceId !== null }
@@ -65,6 +76,7 @@ export default function Settings() {
     setBrandUrl(workspace.brandUrl ?? "");
     setAttributionModel(workspace.attributionModel);
     setMonthlySpendCap(workspace.monthlySpendCap);
+    if ((currencies as readonly string[]).includes(workspace.currency)) setCurrency(workspace.currency as (typeof currencies)[number]);
   }, [workspace]);
   const update = trpc.workspace.updateSettings.useMutation({
     onSuccess: async () => {
@@ -93,7 +105,7 @@ export default function Settings() {
         utils.workspace.invitations.invalidate(),
         utils.workspace.audit.invalidate(),
       ]);
-      setInvitationToken(result.token);
+      setInvitationLink(result.acceptUrl);
       setEmail("");
       setMessage(result.message);
     },
@@ -101,6 +113,7 @@ export default function Settings() {
   const acceptInvitation = trpc.workspace.acceptInvitation.useMutation({
     onSuccess: async result => {
       setAcceptToken("");
+      if (typeof window !== "undefined" && window.location.search.includes("invite=")) window.history.replaceState(null, "", "/settings");
       await utils.workspace.bootstrap.invalidate();
       selectWorkspace(result.workspaceId);
       setMessage(result.message);
@@ -194,7 +207,7 @@ export default function Settings() {
             className={tab === value ? "tab-active" : ""}
             onClick={() => setTab(value)}
           >
-            {tabLabel(value, titleCase)}
+            <Localized text={tabLabel(value, titleCase)} />
           </button>
         ))}
       </div>
@@ -218,6 +231,7 @@ export default function Settings() {
                     brandUrl,
                     attributionModel,
                     monthlySpendCap: Number(monthlySpendCap),
+                    currency,
                   });
               }}
             >
@@ -258,6 +272,15 @@ export default function Settings() {
                     <option value="linear">Linear</option>
                   </select>
                 </Field>
+                <Field label="Reporting currency" hint="Money on every page is shown in this currency.">
+                  <select
+                    value={currency}
+                    onChange={event => setCurrency(event.target.value as typeof currency)}
+                    disabled={!isAdmin}
+                  >
+                    {currencies.map(code => <option key={code} value={code}>{code}</option>)}
+                  </select>
+                </Field>
                 <Field label="Monthly spend cap">
                   <input
                     type="number"
@@ -279,7 +302,7 @@ export default function Settings() {
             </form>
           </Panel>
           <Panel className="definition-panel">
-            <span className="eyebrow">Tenant facts</span>
+            <span className="eyebrow">Workspace details</span>
             <h2>{workspace.slug}</h2>
             <dl>
               <div>
@@ -300,12 +323,12 @@ export default function Settings() {
               <div>
                 <dt>Deployment identity</dt>
                 <dd>
-                  Kimi OAuth in the hosted preview; Keycloak OIDC in production
+                  Email sign-in (Keycloak)
                 </dd>
               </div>
               <div>
                 <dt>Control plane</dt>
-                <dd>PostgreSQL with transaction-scoped tenant RLS</dd>
+                <dd>Private database, with each workspace kept separate</dd>
               </div>
             </dl>
             {!isAdmin ? (
@@ -335,8 +358,8 @@ export default function Settings() {
                 }}
               >
                 <Field
-                  label="Kimi account email"
-                  hint="The recipient signs in with this exact email and accepts the one-time token. No email is sent automatically."
+                  label="Email address"
+                  hint="Your colleague signs in or creates an account with this exact email, then opens the invitation link."
                 >
                   <input
                     required
@@ -367,23 +390,21 @@ export default function Settings() {
                   Create invitation
                 </ActionButton>
               </form>
-              {invitationToken ? (
+              {invitationLink ? (
                 <Notice
                   tone="success"
-                  title="Copy this one-time invitation token"
+                  title="Invitation link (works once, for 7 days)"
                 >
-                  <code className="break-url">{invitationToken}</code>
+                  <code className="break-url">{invitationLink}</code>
                   <ActionButton
                     variant="secondary"
                     onClick={async () => {
-                      await navigator.clipboard.writeText(invitationToken);
-                      setMessage(
-                        "Invitation token copied. Only its SHA-256 hash is stored."
-                      );
+                      await navigator.clipboard.writeText(invitationLink);
+                      setMessage("Invitation link copied. Send it to your colleague.");
                     }}
                   >
                     <Copy className="size-4" />
-                    Copy invitation
+                    Copy link
                   </ActionButton>
                 </Notice>
               ) : null}
@@ -418,14 +439,14 @@ export default function Settings() {
               >
                 <Field
                   label="Accept an invitation"
-                  hint="The token must match your signed-in account email and remains valid for seven days."
+                  hint="Opening the invitation link fills this in. It must be for the email you signed in with, and lasts seven days."
                 >
                   <input
                     value={acceptToken}
                     onChange={event => setAcceptToken(event.target.value)}
                     minLength={32}
                     required
-                    placeholder="Paste one-time invitation token"
+                    placeholder="Invitation code from the link"
                   />
                 </Field>
                 <ActionButton
@@ -757,8 +778,7 @@ export default function Settings() {
             </>
           ) : (
             <Notice title="Owner or admin access required">
-              API token metadata is hidden from viewers, analysts, marketers and
-              the public demo.
+              API keys are hidden from viewers, analysts, marketers and the public demo.
             </Notice>
           )}
         </>
@@ -768,7 +788,7 @@ export default function Settings() {
         <Panel>
           <div className="panel-heading">
             <div>
-              <span className="eyebrow">Tenant audit trail</span>
+              <span className="eyebrow">Activity log</span>
               <h2>Recent control-plane events</h2>
             </div>
           </div>
@@ -781,7 +801,7 @@ export default function Settings() {
                     <th>Actor</th>
                     <th>Action</th>
                     <th>Entity</th>
-                    <th>Metadata</th>
+                    <th>Details</th>
                   </tr>
                 </thead>
                 <tbody>

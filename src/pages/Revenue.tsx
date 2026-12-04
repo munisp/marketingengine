@@ -66,19 +66,19 @@ export default function Revenue() {
   const data = query.data;
   return (
     <div className="launchpad-page revenue-page">
-      <PageTitle eyebrow="Evidence-based success fees" title="Revenue assurance" description="Turn enquiries, completed sales and collected payments into explainable success-fee statements—without confusing attribution, provider delivery and incrementality." actions={<Link className="button button-secondary" to="/launchpad">Open sales ledger<ArrowRight className="size-4" /></Link>} />
+      <PageTitle eyebrow="Evidence-based success fees" title="Revenue assurance" description="Turn enquiries, completed sales and collected payments into explainable success-fee statements—without confusing attribution, provider delivery and incrementality." actions={<Link className="button button-secondary" to="/launchpad">Open sales records<ArrowRight className="size-4" /></Link>} />
       <div className="launchpad-selector" aria-label="Revenue market selector">
         <label>Country<select value={countryCode} onChange={(event) => { const code = event.target.value; setCountryCode(code); setDomainId(getMarketBlueprint(code)!.domains[0]!.id); }}>{marketCatalog.map((item) => <option key={item.code} value={item.code}>{item.name} · {item.currency}</option>)}</select></label>
         <label>Business category<select value={domainId} onChange={(event) => setDomainId(event.target.value)}>{market.domains.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
-        <div><span>Reporting ledger</span><strong>{blueprint.label}</strong><small>{market.currency} only · no FX conversion</small></div>
+        <div><span>Reports</span><strong>{blueprint.label}</strong><small>{market.currency} only · no FX conversion</small></div>
       </div>
       {query.isLoading ? <LoadingState label="Loading agreements and revenue evidence…" /> : query.error ? <ErrorState error={query.error} /> : data ? (
         <>
-          {!data.profile ? <Panel><EmptyState title={`Activate ${blueprint.label} before revenue assurance`} description="The launchpad creates the market-specific sales and settlement ledger used here. No revenue or customer records exist until you add real evidence." action={<Link className="button button-primary" to="/launchpad">Activate in Market launchpad<ArrowRight className="size-4" /></Link>} /></Panel> : (
+          {!data.profile ? <Panel><EmptyState title={`Activate ${blueprint.label} before revenue assurance`} description="The launchpad sets up the sales and payment records for your market. No revenue or customer records exist until you add real evidence." action={<Link className="button button-primary" to="/launchpad">Activate in Market launchpad<ArrowRight className="size-4" /></Link>} /></Panel> : (
             <>
               <div className="revenue-status-line"><span><strong>{data.profile.businessName}</strong> · {data.profile.location}</span>{data.agreements.find((row) => row.status === "accepted") ? <StatusBadge value="accepted" /> : <StatusBadge value="draft" />}<span className={data.readiness?.ready ? "revenue-ready" : "revenue-not-ready"}>{data.readiness?.ready ? "Readiness passed" : "Readiness incomplete"}</span></div>
               <nav className="launch-stage-tabs revenue-tabs" aria-label="Revenue assurance workflow">{tabs.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)} aria-pressed={tab === id}><Icon className="size-4" />{label}</button>)}</nav>
-              {!canWrite ? <Notice title="Read-only revenue view">Sign in with a workspace write role to change agreements, evidence, statements or experiments. The public demo contains no real tenant billing records.</Notice> : null}
+              {!canWrite ? <Notice title="Read-only revenue view">Sign in with a role that can make changes to edit agreements, evidence, statements or experiments. The public demo has no real billing records.</Notice> : null}
               {tab === "overview" ? <Overview data={data} setTab={setTab} /> : null}
               {tab === "agreement" ? <AgreementWorkspace key={`agreement-${data.profile.id}`} data={data} /> : null}
               {tab === "enquiries" ? <EnquiryWorkspace key={`enquiries-${data.profile.id}`} data={data} today={end} /> : null}

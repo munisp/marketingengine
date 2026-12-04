@@ -8,6 +8,7 @@ import { getDb } from "./queries/connection";
 import { recordAudit } from "./audit";
 import { enrichApolloPerson, sendResendEmail } from "./providers/growth";
 import { ProviderConfigurationError } from "./providers/http";
+import { mustBeSomeoneElse } from "./lib/super-admin";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const prospectInput = z.object({
@@ -140,7 +141,7 @@ export const growthRouter = createRouter({
   reviewMessage: authedQuery.input(workspaceInput.extend({ messageId: z.number().int().positive(), decision: z.enum(["approved", "rejected"]) })).mutation(async ({ ctx, input }) => {
     await assertWorkspaceAdmin(ctx, input.workspaceId);
     const message = await findMessage(input.workspaceId, input.messageId);
-    if (message.requestedBy === ctx.user.id) throw new TRPCError({ code: "FORBIDDEN", message: "A second workspace administrator must review outbound" });
+    if (mustBeSomeoneElse(message.requestedBy, ctx.user)) throw new TRPCError({ code: "FORBIDDEN", message: "A second workspace administrator must review outbound" });
     if (message.status !== "pending") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Only a pending outbound draft can be reviewed" });
     const prospect = await findProspect(input.workspaceId, message.prospectId);
     if (["unsubscribed", "archived"].includes(prospect.status)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This contact cannot receive outbound" });

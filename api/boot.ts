@@ -19,7 +19,8 @@ import { socialRoutes } from "./routes/social";
 import { publicV1Routes } from "./routes/public-v1";
 import { collaborationRoutes } from "./routes/collaboration";
 import { getPostgresPool } from "./queries/connection";
-import { readLocalObject, verifyFileSignature } from "./lib/local-storage";
+import { callerKey, clientAddress, rateLimit } from "./lib/rate-limit";
+import { fileResponseHeaders, readLocalObject, verifyFileSignature } from "./lib/local-storage";
 
 const app = new Hono<{ Bindings: HttpBindings }>();
 
@@ -69,6 +70,14 @@ app.use("*", async (c, next) => {
 // bodyless request (DELETE/PATCH on the app's own REST routes) 500s at dispatch.
 // /api/log keeps its own 64KB caps in lib/clientlog.ts, so it needs no middleware.
 app.use("/api/trpc/*", bodyLimit({ maxSize: 50 * 1024 * 1024 }));
+// Request ceilings: generous for people using the app, tight for the endpoints outside callers can reach.
+const userLimit = rateLimit({ name: "app", limit: Number(process.env.RATE_LIMIT_USER_PER_MINUTE ?? 600), windowMs: 60_000, key: callerKey });
+const publicLimit = rateLimit({ name: "public", limit: Number(process.env.RATE_LIMIT_PUBLIC_PER_MINUTE ?? 120), windowMs: 60_000, key: clientAddress });
+app.use("/api/trpc/*", userLimit);
+app.use("/api/files/*", userLimit);
+for (const prefix of ["/api/ingest/*", "/api/v1/*", "/api/acquisition/*", "/api/messaging/*", "/api/social/*", "/api/connections/*", "/api/collaboration/*"]) {
+  app.use(prefix, publicLimit);
+}
 app.get(Paths.oauthCallback, createOAuthCallbackHandler());
 app.get("/healthz", (c) => c.json({ status: "ok" }));
 app.get("/readyz", async (c) => {
@@ -120,12 +129,7 @@ app.get("/api/files/*", async (c) => {
     return c.json({ error: "Link expired or invalid" }, 403);
   const object = await readLocalObject(key);
   if (!object) return c.json({ error: "Not Found" }, 404);
-  const headers: Record<string, string> = {
-    "content-type": object.contentType,
-    "accept-ranges": "bytes",
-    "cache-control": "private, max-age=300",
-  };
-  if (download) headers["content-disposition"] = `attachment; filename="${key.split("/").pop()!.replace(/"/g, "")}"`;
+  const headers = fileResponseHeaders(object.contentType, key, download);
   const total = object.bytes.length;
   const slice = (start: number, end: number) =>
     object.bytes.buffer.slice(object.bytes.byteOffset + start, object.bytes.byteOffset + end) as ArrayBuffer;
@@ -149,6 +153,10 @@ app.all("/api/*", (c) => c.json({ error: "Not Found" }, 404));
 // this the log looks clean while the request actually failed. Response stays a
 // generic 500 (no stack leaked to the caller); the detail goes to the log only.
 app.onError((err, c) => {
+  // A body that is not JSON is the caller's mistake (400), not a server failure.
+  if (err instanceof SyntaxError && /JSON/i.test(err.message)) {
+    return c.json({ error: "The request body is not valid JSON" }, 400);
+  }
   log.error("unhandled request error", {
     method: c.req.method,
     path: c.req.path,
