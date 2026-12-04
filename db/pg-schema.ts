@@ -75,7 +75,7 @@ export const workspaces = pgTable("workspaces", {
   name: varchar("name", { length: 160 }).notNull(),
   slug: varchar("slug", { length: 170 }).notNull().unique(),
   brandUrl: varchar("brand_url", { length: 500 }),
-  currency: varchar("currency", { length: 3 }).notNull().default("USD"),
+  currency: varchar("currency", { length: 3 }).notNull().default("NGN"),
   attributionModel: varchar("attribution_model", { length: 20 })
     .$type<"last_click" | "first_click" | "linear">()
     .notNull()
@@ -282,6 +282,7 @@ export const creatives = pgTable(
   "creatives",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     campaignId: bigint("campaign_id", { mode: "number" }),
     ownerId: optionalUserId("owner_id"),
@@ -366,6 +367,7 @@ export const approvals = pgTable(
   "approvals",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     agentRunId: bigint("agent_run_id", { mode: "number" }),
     campaignId: bigint("campaign_id", { mode: "number" }),
@@ -663,6 +665,7 @@ export const seoProjects = pgTable(
   "seo_projects",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     ownerId: userId("owner_id"),
     createdBy: userId("created_by"),
@@ -893,6 +896,7 @@ export const seoDeployments = pgTable(
   "seo_deployments",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     siteId: bigint("site_id", { mode: "number" }).notNull(),
     projectId: bigint("project_id", { mode: "number" }).notNull(),
@@ -996,6 +1000,7 @@ export const videoProjects = pgTable(
   "video_projects",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     ownerId: userId("owner_id"),
     createdBy: userId("created_by"),
@@ -1101,6 +1106,7 @@ export const outboundMessages = pgTable(
   "outbound_messages",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     prospectId: bigint("prospect_id", { mode: "number" }).notNull(),
     requestedBy: userId("requested_by"),
@@ -2192,6 +2198,7 @@ export const campaignDeployments = pgTable(
   "campaign_deployments",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     marketProfileId: bigint("market_profile_id", { mode: "number" }),
     connectionId: bigint("connection_id", { mode: "number" }).notNull(),
@@ -2841,6 +2848,7 @@ export const messagingCampaigns = pgTable(
   "messaging_campaigns",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     connectionId: bigint("connection_id", { mode: "number" }).notNull(),
     templateId: bigint("template_id", { mode: "number" }).notNull(),
@@ -2882,6 +2890,7 @@ export const messagingSequences = pgTable(
   "messaging_sequences",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     connectionId: bigint("connection_id", { mode: "number" }).notNull(),
     name: varchar("name", { length: 180 }).notNull(),
@@ -3081,6 +3090,7 @@ export const socialPosts = pgTable(
   "social_posts",
   {
     id: id(),
+    selfApproved: boolean("self_approved").default(false).notNull(),
     workspaceId: tenantId(),
     connectionId: bigint("connection_id", { mode: "number" }).notNull(),
     creativeId: bigint("creative_id", { mode: "number" }),

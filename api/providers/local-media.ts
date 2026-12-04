@@ -35,7 +35,35 @@ const COLORS = { background: "0x131415", ink: "0xF2F2EE", muted: "0xA3A8AD", acc
 const STALE_JOB_MS = 24 * 60 * 60 * 1000;
 
 const renderRoot = () => path.join(storageRoot(), "_render");
-const activeJobs = new Set<string>();
+// A running job touches <job>/heartbeat every HEARTBEAT_MS. A "running" job whose heartbeat is older than
+// DEAD_AFTER_MS belongs to a process that is gone (restart, crash, other replica died). This works across restarts
+// and across replicas that share the storage volume, unlike an in-memory list of jobs.
+const HEARTBEAT_MS = 15_000;
+const DEAD_AFTER_MS = 90_000;
+const beats = new Map<string, ReturnType<typeof setInterval>>();
+
+function startBeat(id: string, dir: string) {
+  const touch = () => writeFile(path.join(dir, "heartbeat"), new Date().toISOString()).catch(() => undefined);
+  void touch();
+  const timer = setInterval(touch, HEARTBEAT_MS);
+  timer.unref();
+  beats.set(id, timer);
+}
+
+function stopBeat(id: string) {
+  clearInterval(beats.get(id));
+  beats.delete(id);
+}
+
+export async function jobAlive(dir: string, now = Date.now()): Promise<boolean> {
+  try {
+    return now - (await stat(path.join(dir, "heartbeat"))).mtimeMs < DEAD_AFTER_MS;
+  } catch {
+    return false;
+  }
+}
+
+const jobLabel = (id: string) => (id.startsWith("avatar-") ? "presenter clip" : "final render");
 
 const DIMENSIONS: Record<string, [number, number]> = {
   "9:16": [1080, 1920],
@@ -205,8 +233,8 @@ async function removeStaleJobs() {
     return;
   }
   for (const entry of entries) {
-    if (activeJobs.has(entry)) continue;
     const full = path.join(renderRoot(), entry);
+    if (await jobAlive(full)) continue;
     try {
       if (Date.now() - (await stat(full)).mtimeMs > STALE_JOB_MS) await rm(full, { recursive: true, force: true });
     } catch {
@@ -279,7 +307,7 @@ async function renderJob(id: string, dir: string, storyboard: Storyboard, spec: 
   } catch (error) {
     await writeStatus(dir, { status: "failed", message: error instanceof Error ? error.message : String(error) }).catch(() => undefined);
   } finally {
-    activeJobs.delete(id);
+    stopBeat(id);
   }
 }
 
@@ -291,7 +319,7 @@ export async function startLocalFinalRender(storyboard: Storyboard, spec: Spec) 
   const dir = path.join(renderRoot(), id);
   await mkdir(dir, { recursive: true });
   await writeStatus(dir, { status: "running", progress: "Queued" });
-  activeJobs.add(id);
+  startBeat(id, dir);
   void renderJob(id, dir, storyboard, spec);
   return { externalRunId: id };
 }
@@ -349,7 +377,7 @@ async function avatarJob(id: string, dir: string, input: { text: string; image: 
   } catch (error) {
     await writeStatus(dir, { status: "failed", message: error instanceof Error ? error.message : String(error) }).catch(() => undefined);
   } finally {
-    activeJobs.delete(id);
+    stopBeat(id);
   }
 }
 
@@ -362,7 +390,7 @@ export async function startLocalAvatar(input: { text: string; image: Uint8Array;
   const dir = path.join(renderRoot(), id);
   await mkdir(dir, { recursive: true });
   await writeStatus(dir, { status: "running", progress: "Queued" });
-  activeJobs.add(id);
+  startBeat(id, dir);
   void avatarJob(id, dir, input);
   return { externalRunId: id };
 }
@@ -378,10 +406,10 @@ export async function refreshLocalRun(externalRunId: string) {
   try {
     status = JSON.parse(await readFile(path.join(dir, "status.json"), "utf8")) as JobStatus;
   } catch {
-    return { status: "failed" as const, message: "The local render files are gone (removed or never written). Start a new final render.", output: undefined, asset: undefined };
+    return { status: "failed" as const, message: `The ${jobLabel(externalRunId)} files are gone (removed or never written). Start a new ${jobLabel(externalRunId)}.`, output: undefined, asset: undefined };
   }
-  if (status.status === "running" && !activeJobs.has(externalRunId))
-    return { status: "failed" as const, message: "The render stopped because the app restarted. Start a new final render.", output: undefined, asset: undefined };
+  if (status.status === "running" && !(await jobAlive(dir)))
+    return { status: "failed" as const, message: `The ${jobLabel(externalRunId)} stopped because the app restarted. Start a new ${jobLabel(externalRunId)}.`, output: undefined, asset: undefined };
   if (status.status === "running") return { status: "pending" as const, message: status.progress, output: undefined, asset: undefined };
   if (status.status === "failed") return { status: "failed" as const, message: status.message ?? "Local render failed", output: undefined, asset: undefined };
   return { status: "completed" as const, output: undefined, asset: externalRunId };

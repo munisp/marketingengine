@@ -40,6 +40,7 @@ import {
   startLocalFinalRender,
   takeLocalRenderOutput,
 } from "./providers/local-media";
+import { mustBeSomeoneElse } from "./lib/super-admin";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const projectInput = workspaceInput.extend({
@@ -439,7 +440,7 @@ export const videoRouter = createRouter({
           .where(eq(videoProjects.id, project.id));
       } else {
         await assertWorkspaceAdmin(ctx, input.workspaceId);
-        if (project.createdBy === ctx.user.id)
+        if (mustBeSomeoneElse(project.createdBy, ctx.user))
           throw new TRPCError({
             code: "FORBIDDEN",
             message:

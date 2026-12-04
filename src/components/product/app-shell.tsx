@@ -54,7 +54,7 @@ const navigation = [
   { to: "/approvals", label: "Approvals", icon: FileCheck2 },
   { to: "/data", label: "Data & sources", icon: Database },
   { to: "/dashboards", label: "Dashboards", icon: BarChart3 },
-  { to: "/automations", label: "Kimi & automations", icon: Sparkles },
+  { to: "/automations", label: "AI & automations", icon: Sparkles },
   { to: "/operations", label: "Operations & connectors", icon: Network },
   { to: "/intelligence", label: "Intelligence & enrichment", icon: ScanSearch },
   { to: "/platform", label: "Memory, plugins & runtime", icon: Puzzle },
@@ -100,14 +100,14 @@ export function AppShell() {
           {/* Grouped, plain-language sidebar (src/lib/plain-copy.ts). */}
           {NAV_GROUPS.map((group) => (
             <div key={group} className="nav-group">
-              <div className="nav-group-label">{group}</div>
+              <div className="nav-group-label">{t(group)}</div>
               {navigation
                 .filter(({ to }) => (PAGE_COPY[to]?.group ?? "Setup") === group)
                 .sort((a, b) => Object.keys(PAGE_COPY).indexOf(a.to) - Object.keys(PAGE_COPY).indexOf(b.to))
                 .map(({ to, label, icon: Icon, end }) => (
                 <NavLink key={to} to={to} end={end} onClick={() => setMobileOpen(false)} className={({ isActive }) => cn("nav-link", isActive && "nav-active")}>
                   <Icon className="size-[17px]" strokeWidth={1.7} aria-hidden="true" />
-                  <span>{PAGE_COPY[to]?.label ?? t(label)}</span>
+                  <span>{t(PAGE_COPY[to]?.label ?? label)}</span>
                 </NavLink>
               ))}
             </div>
@@ -117,14 +117,14 @@ export function AppShell() {
           <div className="open-source-note"><Blocks className="size-4" /><span>Warehouse-first.<br />Approval-gated.</span></div>
           {isAuthenticated ? (
             <div className="account-row">
-              <div className="account-copy"><strong>{user?.name ?? "Workspace user"}</strong><span>{user?.email ?? "Kimi account"}</span></div>
+              <div className="account-copy"><strong>{user?.name ?? "Workspace user"}</strong><span>{user?.email ?? "Email not verified yet"}</span></div>
               <button className="icon-button" onClick={logout} title="Sign out" aria-label="Sign out"><LogOut className="size-4" /></button>
             </div>
           ) : (
             import.meta.env.VITE_AUTH_MODE === "keycloak"
               // Full page load so the gateway (APISIX openid-connect) can run the Keycloak sign-in.
               ? <a href="/login" className="sign-in-link">Sign in<ArrowUpRight className="size-4" /></a>
-              : <Link to="/login" className="sign-in-link">Sign in with Kimi<ArrowUpRight className="size-4" /></Link>
+              : <Link to="/login" className="sign-in-link">Sign in<ArrowUpRight className="size-4" /></Link>
           )}
         </div>
       </aside>

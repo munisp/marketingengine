@@ -29,6 +29,7 @@ import {
   suppressionHash,
 } from "./messaging-engine";
 import { getDb } from "./queries/connection";
+import { mustBeSomeoneElse } from "./lib/super-admin";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const channel = z.enum(["email", "whatsapp"]);
@@ -261,7 +262,7 @@ export const messagingRouter = createRouter({
     } else {
       await assertWorkspaceAdmin(ctx, input.workspaceId);
       if (campaign.status !== "waiting_review") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Only a waiting campaign can be reviewed" });
-      if (campaign.createdBy === ctx.user.id) throw new TRPCError({ code: "FORBIDDEN", message: "A second workspace administrator must review the campaign" });
+      if (mustBeSomeoneElse(campaign.createdBy, ctx.user)) throw new TRPCError({ code: "FORBIDDEN", message: "A second workspace administrator must review the campaign" });
       if (input.decision === "approve") {
         await assertCampaignReferences(campaign);
         await getDb().update(messagingCampaigns).set({ status: campaign.scheduledFor && campaign.scheduledFor > new Date() ? "scheduled" : "approved", approvedBy: ctx.user.id, approvedAt: new Date(), failureReason: "" }).where(eq(messagingCampaigns.id, campaign.id));
@@ -332,7 +333,7 @@ export const messagingRouter = createRouter({
       await getDb().update(messagingSequences).set({ status: "waiting_review", approvedBy: null, approvedAt: null }).where(eq(messagingSequences.id, sequence.id));
     } else {
       await assertWorkspaceAdmin(ctx, input.workspaceId);
-      if (sequence.createdBy === ctx.user.id) throw new TRPCError({ code: "FORBIDDEN", message: "A second workspace administrator must review the sequence" });
+      if (mustBeSomeoneElse(sequence.createdBy, ctx.user)) throw new TRPCError({ code: "FORBIDDEN", message: "A second workspace administrator must review the sequence" });
       if (sequence.status !== "waiting_review") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Only a waiting sequence can be reviewed" });
       await getDb().update(messagingSequences).set({ status: input.decision === "approve" ? "active" : "rejected", approvedBy: input.decision === "approve" ? ctx.user.id : null, approvedAt: input.decision === "approve" ? new Date() : null }).where(eq(messagingSequences.id, sequence.id));
     }

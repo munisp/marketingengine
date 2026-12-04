@@ -54,6 +54,18 @@ export type ProviderFormRequest = Omit<ProviderRequest, "body"> & {
   form: Record<string, string>;
 };
 
+// Redirects are never followed (a provider address must answer directly). A redirect almost always means the
+// configured address is wrong, e.g. a Postiz web address instead of its API, so say that plainly.
+function refuseRedirect(provider: string, response: Response) {
+  if (response.status < 300 || response.status >= 400) return;
+  const hint = provider === "postiz" ? " For Postiz the address should end in /api/public/v1 (or /public/v1 on Postiz Cloud)." : "";
+  throw new ProviderRequestError(
+    provider,
+    response.status,
+    `${provider} answered with a redirect instead of data, so the configured address is probably wrong.${hint}`
+  );
+}
+
 /** One deliberate request only. Billed and side-effecting calls are never retried here. */
 export async function requestProviderJson<T>(
   request: ProviderRequest
@@ -73,7 +85,7 @@ export async function requestProviderJson<T>(
       body:
         request.body === undefined ? undefined : JSON.stringify(request.body),
       signal: AbortSignal.timeout(request.timeoutMs ?? 30_000),
-      redirect: "error",
+      redirect: "manual",
     });
   } catch {
     throw new ProviderRequestError(
@@ -82,6 +94,7 @@ export async function requestProviderJson<T>(
       `${request.provider} could not be reached or timed out. The request was not automatically repeated.`
     );
   }
+  refuseRedirect(request.provider, response);
   const text = await response.text();
   if (text.length > (request.maxBytes ?? 20_000_000)) {
     throw new ProviderRequestError(
@@ -128,7 +141,7 @@ export async function requestProviderUpload<T>(request: Omit<ProviderRequest, "b
       headers: { accept: "application/json", ...request.headers },
       body: form,
       signal: AbortSignal.timeout(request.timeoutMs ?? 60_000),
-      redirect: "error",
+      redirect: "manual",
     });
   } catch {
     throw new ProviderRequestError(
@@ -137,6 +150,7 @@ export async function requestProviderUpload<T>(request: Omit<ProviderRequest, "b
       `${request.provider} could not be reached or timed out during upload. The request was not automatically repeated.`,
     );
   }
+  refuseRedirect(request.provider, response);
   const text = await response.text();
   if (text.length > (request.maxBytes ?? 100_000)) {
     throw new ProviderRequestError(request.provider, response.status, `${request.provider} returned an oversized upload response.`);
@@ -181,7 +195,7 @@ export async function requestProviderForm<T>(
       },
       body: new URLSearchParams(request.form),
       signal: AbortSignal.timeout(request.timeoutMs ?? 30_000),
-      redirect: "error",
+      redirect: "manual",
     });
   } catch {
     throw new ProviderRequestError(
@@ -190,6 +204,7 @@ export async function requestProviderForm<T>(
       `${request.provider} could not be reached or timed out. The request was not automatically repeated.`
     );
   }
+  refuseRedirect(request.provider, response);
   const text = await response.text();
   if (text.length > (request.maxBytes ?? 1_000_000))
     throw new ProviderRequestError(

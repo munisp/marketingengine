@@ -9,7 +9,7 @@ const navigationMessages = [
   "Executive ledger", "Market launchpad", "Revenue assurance", "Campaigns", "Owner returns",
   "Geography", "Creative studio", "SEO & AI content", "Video production", "Engagers & outbound",
   "Permissioned messaging", "Social publishing", "Jev decision gateway", "Approvals", "Data & sources",
-  "Dashboards", "Kimi & automations", "Operations & connectors", "Acquisition & CRM", "Workspace settings",
+  "Dashboards", "AI & automations", "Operations & connectors", "Acquisition & CRM", "Workspace settings",
 ];
 
 describe("European Portuguese interface localization", () => {

@@ -1,0 +1,186 @@
+/* Marketing Engine over keycloak.v2 / PatternFly 5. Same tokens as src/index.css and the landing page. */
+@font-face { font-family: "Inter ME"; font-weight: 100 900; font-display: swap; src: url("../fonts/inter-latin-wght-normal.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono ME"; font-weight: 500; font-display: swap; src: url("../fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); }
+
+:root {
+  --me-surface: #151617;
+  --me-raised: #1b1d1e;
+  --me-soft: #202224;
+  --me-line: #343738;
+  --me-ink: #f2f2ec;
+  --me-muted: #929997;
+  --me-dim: #69716f;
+  --me-cyan: #25e4d1;
+  --me-cyan-hover: #5cecdd;
+  --me-red: #e08a8a;
+  --me-sans: "Inter ME", Inter, ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+  --me-headline: clamp(3.4rem, 5.6vw, 5.6rem);
+  --me-panel-top: calc(50vh - 9.5rem - 0.95 * var(--me-headline));
+  --me-mono: "JetBrains Mono ME", "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+
+  --keycloak-bg-logo-url: none;
+  --keycloak-card-top-color: transparent;
+  --pf-v5-global--FontFamily--text: var(--me-sans);
+  --pf-v5-global--FontFamily--heading: var(--me-sans);
+  --pf-v5-global--primary-color--100: var(--me-cyan);
+  --pf-v5-global--primary-color--200: var(--me-cyan-hover);
+  --pf-v5-global--link--Color: var(--me-cyan);
+  --pf-v5-global--link--Color--hover: var(--me-cyan-hover);
+  --pf-v5-global--BackgroundColor--100: var(--me-surface);
+  --pf-v5-global--Color--100: var(--me-ink);
+  --pf-v5-global--Color--200: var(--me-muted);
+  --pf-v5-global--BorderColor--100: var(--me-line);
+  --pf-v5-global--BorderRadius--sm: 4px;
+  --pf-v5-global--active-color--100: var(--me-cyan);
+  --pf-v5-global--active-color--200: var(--me-cyan);
+  --pf-v5-global--danger-color--100: var(--me-red);
+  --pf-v5-global--danger-color--200: var(--me-red);
+}
+
+html, body, .pf-v5-c-login, .pf-v5-c-login__container {
+  background: var(--me-surface) !important;
+  background-image: none !important;
+  color: var(--me-ink);
+  font-family: var(--me-sans);
+}
+
+/* Large screens: the form on the left, the landing page's promise on the right. */
+@media (min-width: 1100px) {
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 0 46%;
+    border-left: 1px solid var(--me-line);
+    background:
+      repeating-linear-gradient(to right, transparent 0 79px, rgba(52, 55, 56, 0.45) 79px 80px),
+      repeating-linear-gradient(to bottom, transparent 0 79px, rgba(52, 55, 56, 0.45) 79px 80px),
+      radial-gradient(120% 80% at 100% 100%, rgba(37, 228, 209, 0.10), transparent 60%),
+      var(--me-raised);
+  }
+  /* Right-hand panel: eyebrow, headline, promises. Each is one pseudo-element, stacked from one shared top. */
+  .pf-v5-c-login__container::before {
+    content: "EXECUTIVE GROWTH LEDGER";
+    position: fixed; left: calc(46% + 64px); top: var(--me-panel-top); z-index: 3; pointer-events: none;
+    font-family: var(--me-mono); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.14em; color: var(--me-cyan);
+  }
+  .pf-v5-c-login::after {
+    content: "Growth,\Areconciled.";
+    white-space: pre;
+    position: fixed; left: calc(46% + 60px); top: calc(var(--me-panel-top) + 2rem); z-index: 3; pointer-events: none;
+    font-family: var(--me-sans); font-size: var(--me-headline); font-weight: 700; line-height: 0.95; letter-spacing: -0.055em; color: var(--me-ink);
+  }
+  body::after {
+    content: "Revenue from your own records, not ad-platform claims.\APeople approve before anything is published, sent or spent.\ASee what each owner, channel and market really returns.";
+    white-space: pre-wrap;
+    position: fixed; left: calc(46% + 64px); right: 56px; z-index: 3; pointer-events: none;
+    top: calc(var(--me-panel-top) + 2rem + 1.9 * var(--me-headline) + 2.25rem);
+    padding-left: 18px; border-left: 2px solid var(--me-cyan);
+    font-family: var(--me-sans); font-size: 1.02rem; line-height: 1.9; color: var(--me-muted);
+  }
+  .pf-v5-c-login { width: 46%; position: relative; z-index: 2; min-height: 100vh; display: flex; align-items: center; }
+  .pf-v5-c-login__container { width: 100%; max-width: 26rem; margin-inline: auto; padding: 0; }
+}
+
+/* Brand line: the bar mark and the wordmark, as in the app header. */
+#kc-header, .pf-v5-c-login__header { margin: 0 0 2rem; padding: 0; text-align: left; }
+#kc-header-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  font-family: var(--me-mono);
+  font-size: 0.78rem;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--me-muted);
+  white-space: normal;
+}
+#kc-header-wrapper strong { color: var(--me-ink); font-weight: 500; }
+#kc-header-wrapper::before { content: ""; flex: none; width: 26px; height: 30px; background: url("../img/me-mark.svg") center / contain no-repeat; }
+
+/* The card becomes the page. */
+.pf-v5-c-login__main { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.pf-v5-c-login__main-header, .pf-v5-c-login__main-body, .pf-v5-c-login__main-footer, .pf-v5-c-login__main-footer-band { padding-inline: 0 !important; }
+.pf-v5-c-login__main-header { padding-top: 0; }
+.pf-v5-c-login__main-header h1, #kc-page-title {
+  font-family: var(--me-sans);
+  font-size: clamp(1.9rem, 2.6vw, 2.4rem);
+  font-weight: 650;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  color: var(--me-ink);
+}
+.pf-v5-c-login__main-header-utilities { color: var(--me-muted); }
+
+label, .pf-v5-c-form__label, .pf-v5-c-form__label-text, .pf-v5-c-check__label {
+  color: var(--me-muted) !important;
+  font-family: var(--me-mono);
+  font-size: 0.72rem !important;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.pf-v5-c-check__label { text-transform: none; letter-spacing: 0; font-family: var(--me-sans); font-size: 0.9rem !important; }
+.pf-v5-c-form__label-required { color: var(--me-cyan); }
+.pf-v5-c-form__helper-text, .pf-v5-c-helper-text__item-text, .pf-v5-c-login__main-body p, #kc-info-message p { color: var(--me-muted); }
+.pf-v5-c-form__helper-text .pf-m-error, .pf-v5-c-helper-text__item.pf-m-error .pf-v5-c-helper-text__item-text,
+.kc-feedback-text, #input-error, [id^="input-error"] { color: var(--me-red) !important; }
+
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--before--BorderBlockStartColor: var(--me-line);
+  --pf-v5-c-form-control--before--BorderInlineStartColor: var(--me-line);
+  --pf-v5-c-form-control--before--BorderInlineEndColor: var(--me-line);
+  --pf-v5-c-form-control--before--BorderBlockEndColor: var(--me-line);
+  --pf-v5-c-form-control--after--BorderBlockEndColor: var(--me-line);
+  --pf-v5-c-form-control--BackgroundColor: var(--me-soft);
+  --pf-v5-c-form-control--Color: var(--me-ink);
+  background: var(--me-soft) !important;
+  color: var(--me-ink) !important;
+  border-radius: 4px;
+  min-height: 2.75rem;
+}
+.pf-v5-c-form-control.pf-m-error { --pf-v5-c-form-control--after--BorderBlockEndColor: var(--me-red); }
+.pf-v5-c-form-control > input, .pf-v5-c-form-control input, .pf-v5-c-form-control select, .pf-v5-c-form-control textarea {
+  background: transparent !important; color: var(--me-ink) !important; caret-color: var(--me-cyan); font-size: 1rem;
+}
+.pf-v5-c-form-control input:-webkit-autofill { -webkit-text-fill-color: var(--me-ink); box-shadow: 0 0 0 1000px var(--me-soft) inset; caret-color: var(--me-cyan); }
+.pf-v5-c-form-control::before { border: 1px solid var(--me-line) !important; border-radius: 4px; }
+.pf-v5-c-form-control::after { border-block-end-color: transparent !important; }
+.pf-v5-c-form-control:hover::before { border-color: #4a4e4f !important; }
+.pf-v5-c-form-control:focus-within::before { border-color: var(--me-cyan) !important; box-shadow: 0 0 0 1px var(--me-cyan); }
+.pf-v5-c-form-control.pf-m-error::before, .pf-v5-c-form-control:has([aria-invalid="true"])::before { border-color: var(--me-red) !important; box-shadow: none; }
+.pf-v5-c-form-control input:focus, .pf-v5-c-form-control input:focus-visible { outline: none !important; }
+.pf-v5-c-input-group .pf-v5-c-button.pf-m-control, .pf-v5-c-button.pf-m-control {
+  background: var(--me-soft); color: var(--me-muted); border-radius: 0 4px 4px 0; --pf-v5-c-button--after--BorderColor: var(--me-line);
+}
+
+/* Buttons: cyan with dark mono labels, like "Create account" on the landing page. */
+.pf-v5-c-button.pf-m-primary {
+  background: var(--me-cyan); color: #0b0c0c; border-radius: 4px; padding-block: 0.85rem;
+  font-family: var(--me-mono); font-size: 0.8rem; font-weight: 500; letter-spacing: 0.04em;
+}
+.pf-v5-c-button.pf-m-primary:hover, .pf-v5-c-button.pf-m-primary:focus { background: var(--me-cyan-hover); color: #0b0c0c; }
+.pf-v5-c-button.pf-m-secondary {
+  background: transparent; color: var(--me-ink); border-radius: 4px; --pf-v5-c-button--after--BorderColor: var(--me-line);
+  font-family: var(--me-mono); font-size: 0.8rem; letter-spacing: 0.04em;
+}
+.pf-v5-c-button.pf-m-secondary::after { border-color: var(--me-line) !important; border-width: 1px !important; }
+.pf-v5-c-button.pf-m-secondary:hover { background: var(--me-soft); color: var(--me-ink); }
+.pf-v5-c-button.pf-m-link, a { color: var(--me-cyan); }
+a:hover { color: var(--me-cyan-hover); }
+
+.pf-v5-c-alert { background: var(--me-raised); border: 1px solid var(--me-line); border-radius: 4px; color: var(--me-ink); }
+.pf-v5-c-alert.pf-m-danger { border-color: rgba(224, 138, 138, 0.5); }
+.pf-v5-c-alert.pf-m-success { border-color: rgba(37, 228, 209, 0.45); }
+.pf-v5-c-alert__title { color: var(--me-ink); }
+
+.pf-v5-c-login__main-footer-band { background: transparent !important; border-top: 1px solid var(--me-line); color: var(--me-muted); margin-top: 1.5rem; }
+.pf-v5-c-login__main-footer-band-item, #kc-info-wrapper, #kc-registration, #kc-registration span { color: var(--me-muted); }
+.pf-v5-c-divider { --pf-v5-c-divider--after--BackgroundColor: var(--me-line); }
+*:focus-visible { outline-color: var(--me-cyan); }
+
+@media (max-width: 1099px) {
+  .pf-v5-c-login__container { padding: 2rem 22px; max-width: 30rem; margin-inline: auto; }
+  #kc-header, .pf-v5-c-login__header { margin-bottom: 1.5rem; }
+}

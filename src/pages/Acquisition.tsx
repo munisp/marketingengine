@@ -336,7 +336,7 @@ export default function Acquisition() {
                     onClick={async () => {
                       await navigator.clipboard.writeText(formToken);
                       setMessage(
-                        "Form token copied. It remains visible until this page is refreshed; only its hash is stored."
+                        "Form key copied. It disappears when you refresh this page and can't be shown again."
                       );
                     }}
                   >
@@ -1029,7 +1029,7 @@ export default function Acquisition() {
                     ) : null}
                     <div className="button-row">
                       {deployment.status === "waiting_review" &&
-                      deployment.requestedBy !== user?.id ? (
+                      (deployment.requestedBy !== user?.id || user?.role === "admin") ? (
                         <ActionButton
                           disabled={!canWrite}
                           loading={approveDeployment.isPending}

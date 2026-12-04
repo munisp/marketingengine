@@ -289,3 +289,57 @@ export async function readPostizAnalytics(input: {
     return [{ label, aggregation, ratio: record.ratio === true, notDaily: record.notDaily === true, points }];
   });
 }
+
+// Platforms a client can connect from Marketing Engine with a normal sign-in page. Postiz hands back the
+// platform's own authorize URL for the workspace's Postiz organization; the platform returns the client to
+// Postiz's public /integrations/social/<id> page, which finishes the connection without a Postiz login.
+// Telegram (bot code) and Bluesky/other app-password channels need Postiz's signed-in screens, so they are
+// not offered here.
+export const POSTIZ_CONNECT_CATALOGUE = [
+  { id: "linkedin", label: "LinkedIn profile" },
+  { id: "linkedin-page", label: "LinkedIn company page" },
+  { id: "facebook", label: "Facebook Page" },
+  { id: "instagram", label: "Instagram (via Facebook)" },
+  { id: "instagram-standalone", label: "Instagram" },
+  { id: "threads", label: "Threads" },
+  { id: "youtube", label: "YouTube" },
+  { id: "tiktok", label: "TikTok" },
+  { id: "pinterest", label: "Pinterest" },
+  { id: "reddit", label: "Reddit" },
+  { id: "discord", label: "Discord" },
+  { id: "mastodon", label: "Mastodon" },
+  { id: "x", label: "X (Twitter)" },
+] as const;
+
+export type PostizConnectProvider = (typeof POSTIZ_CONNECT_CATALOGUE)[number]["id"];
+export const postizConnectIds = POSTIZ_CONNECT_CATALOGUE.map(item => item.id) as [PostizConnectProvider, ...PostizConnectProvider[]];
+
+// Only platforms whose app keys are configured on the Postiz instance work, so the deployment lists them in
+// POSTIZ_CONNECT_PROVIDERS (comma-separated ids). Unset means none are offered.
+export function enabledPostizConnectProviders(raw = process.env.POSTIZ_CONNECT_PROVIDERS ?? "") {
+  const wanted = new Set(raw.split(",").map(item => item.trim()).filter(Boolean));
+  return POSTIZ_CONNECT_CATALOGUE.filter(item => wanted.has(item.id));
+}
+
+export async function createPostizConnectLink(input: {
+  connection: Connection;
+  secret: TenantSecret;
+  provider: PostizConnectProvider;
+  onExternalCall?: () => void;
+}): Promise<string> {
+  const { baseUrl, headers } = context(input.connection, input.secret);
+  const response = await requestProviderJson<unknown>({
+    provider: "postiz",
+    url: endpoint(baseUrl, `social/${encodeURIComponent(input.provider)}`),
+    headers,
+    maxBytes: 100_000,
+    onExternalCall: input.onExternalCall,
+  });
+  const raw = text(object(response).url, 4096);
+  let url: URL | null = null;
+  try { url = raw ? new URL(raw) : null; } catch { url = null; }
+  if (!url || url.protocol !== "https:" || url.username || url.password) {
+    throw new TRPCError({ code: "BAD_GATEWAY", message: "Postiz did not return a usable sign-in link for this platform. Check that its app keys are configured on the Postiz server." });
+  }
+  return url.toString();
+}

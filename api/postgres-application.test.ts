@@ -6159,7 +6159,7 @@ describe("revenue closure application integration", () => {
 });
 
 describe("single-user onboarding integration", () => {
-  it("bootstraps completely without inventing independent reviewers", async () => {
+  it("gives a new user an empty workspace of their own, with demo figures only in the public demo", async () => {
     const singleUser = (await connection.withSystemTransaction(null, () =>
       identity.provisionUserRecord({
         unionId: "integration-single-user-onboarding",
@@ -6172,18 +6172,13 @@ describe("single-user onboarding integration", () => {
     const ownedId = bootstrap.activeWorkspaceId;
     await connection.withTenantTransaction({ workspaceId: ownedId, userId: singleUser.id }, async () => {
       const db = connection.getDb();
-      const performance = await db.select().from(performanceDaily).where(eq(performanceDaily.workspaceId, ownedId));
-      expect(performance.length).toBeGreaterThan(0);
-      const creativeRows = await db.select().from(creatives).where(and(
-        eq(creatives.workspaceId, ownedId),
-        inArray(creatives.title, ["The 12-minute reporting rescue", "Clicks were not the goal"])
-      ));
-      expect(creativeRows).toHaveLength(2);
-      expect(creativeRows.every(row => row.status === "in_review" && row.reviewedBy === null)).toBe(true);
-      const seoRows = await db.select().from(seoProjects).where(and(eq(seoProjects.workspaceId, ownedId), eq(seoProjects.title, "Synthetic sample · Measure SEO content ROI without guessing")));
-      expect(seoRows).toEqual([expect.objectContaining({ status: "in_review", reviewedBy: null, publishedAt: null })]);
-      const videoRows = await db.select().from(videoProjects).where(and(eq(videoProjects.workspaceId, ownedId), eq(videoProjects.title, "Synthetic sample · From reporting rescue post to video")));
-      expect(videoRows).toEqual([expect.objectContaining({ status: "in_review", reviewedBy: null })]);
+      // Demo figures under a client's own name were mistaken for real results (black-box test 2026-12-04).
+      expect(await db.select().from(performanceDaily).where(eq(performanceDaily.workspaceId, ownedId))).toHaveLength(0);
+      expect(await db.select().from(creatives).where(eq(creatives.workspaceId, ownedId))).toHaveLength(0);
+      expect(await db.select().from(seoProjects).where(eq(seoProjects.workspaceId, ownedId))).toHaveLength(0);
+      expect(await db.select().from(videoProjects).where(eq(videoProjects.workspaceId, ownedId))).toHaveLength(0);
+      const [owned] = await db.select().from(workspaces).where(eq(workspaces.id, ownedId));
+      expect(owned?.currency).toBe("NGN");
     });
   });
 });

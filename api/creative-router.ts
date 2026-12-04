@@ -6,6 +6,7 @@ import { createRouter, authedQuery, publicQuery } from "./middleware";
 import { assertWorkspaceRead, assertWorkspaceWrite } from "./access";
 import { getDb } from "./queries/connection";
 import { recordAudit } from "./audit";
+import { mustBeSomeoneElse } from "./lib/super-admin";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const score = z.number().int().min(0).max(100);
@@ -81,7 +82,7 @@ export const creativeRouter = createRouter({
       where: and(eq(creatives.id, input.creativeId), eq(creatives.workspaceId, input.workspaceId)),
     });
     if (!creative) throw new TRPCError({ code: "NOT_FOUND", message: "Creative not found" });
-    if (["approved", "published"].includes(input.status) && creative.ownerId === ctx.user.id) {
+    if (["approved", "published"].includes(input.status) && mustBeSomeoneElse(creative.ownerId, ctx.user)) {
       throw new TRPCError({
         code: "FORBIDDEN",
         message: "A second workspace member must independently approve the creative and its cleared rights",

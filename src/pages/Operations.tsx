@@ -3,7 +3,7 @@ import { KeyRound, Play, RefreshCw, ShieldCheck, TestTube2 } from "lucide-react"
 import { Link, useSearchParams } from "react-router";
 import { trpc } from "@/providers/trpc";
 import { useWorkspace } from "@/components/product/workspace-provider";
-import { ActionButton, EmptyState, ErrorState, Field, LoadingState, Notice, PageTitle, Panel, StatusBadge } from "@/components/product/ui";
+import { ActionButton, EmptyState, ErrorState, Field, LoadingState, Notice, PageTitle, Panel, StatusBadge, Localized } from "@/components/product/ui";
 import { dateLabel } from "@/lib/format";
 import { ReportingOperations } from "@/components/product/reporting-operations";
 
@@ -74,15 +74,15 @@ export default function Operations() {
   return (
     <div className="page-stack">
       <PageTitle eyebrow="Operating foundation" title="Connectivity & automation" description="Tenant-owned credentials, bounded source synchronization, executable schedules, quarantine, and operational evidence. A saved secret or queued run is never presented as provider acceptance." />
-      {readOnlyDemo ? <Notice title="Read-only evidence view">The public demo exposes operational status but cannot store credentials, call providers, or execute workspace mutations.</Notice> : null}
-      {params.get("oauth") ? <Notice tone={params.get("oauth") === "authorized" ? "success" : "warning"} title="OAuth handoff">{params.get("oauth") === "authorized" ? "Authorization tokens were encrypted and saved. Run the connection test before using the connection." : "The authorization was not completed. Start a new handoff; old state values are single-use and expire after ten minutes."}</Notice> : null}
+      {readOnlyDemo ? <Notice title="Read-only evidence view">The public demo shows connection status but can't save keys, contact services or change anything.</Notice> : null}
+      {params.get("oauth") ? <Notice tone={params.get("oauth") === "authorized" ? "success" : "warning"} title="Account connection">{params.get("oauth") === "authorized" ? "The account is connected and its keys are stored encrypted. Run the connection test before you use it." : "The account was not connected. Start again: each sign-in link works once and expires after ten minutes."}</Notice> : null}
       {message ? <Notice title="Operation result">{message}</Notice> : null}
       {overview.isLoading ? <LoadingState label="Loading connection and run evidence…" /> : null}
       {overview.error ? <ErrorState error={overview.error} /> : null}
       {overview.data ? (
         <>
           <div className="seo-metric-strip">
-            <div><span>Connections</span><strong>{overview.data.connections.length}</strong></div>
+            <div><span><Localized text="Connections" /></span><strong>{overview.data.connections.length}</strong></div>
             <div><span>Connected after provider test</span><strong>{overview.data.connections.filter((item) => item.status === "connected").length}</strong></div>
             <div><span>Open quarantine</span><strong>{overview.data.deadLetters.filter((item) => item.status === "open").length}</strong></div>
             <div><span>Failed runs</span><strong>{overview.data.automationRuns.filter((item) => item.status === "failed").length + overview.data.syncRuns.filter((item) => item.status === "failed").length}</strong></div>
@@ -90,7 +90,7 @@ export default function Operations() {
           <ReportingOperations workspaceId={workspaceId!} canWrite={canWrite} readOnlyDemo={readOnlyDemo} />
           <div className="seo-two-column">
             <Panel>
-              <div className="panel-heading"><div><span className="eyebrow">Tenant-owned secrets</span><h2>Add a direct credential</h2></div><KeyRound className="size-5 text-[var(--cyan)]" /></div>
+              <div className="panel-heading"><div><span className="eyebrow">Your saved keys</span><h2>Add a direct credential</h2></div><KeyRound className="size-5 text-[var(--cyan)]" /></div>
               <form className="form-stack" onSubmit={submitCredential}>
                 <Field label="Provider"><select value={provider} onChange={(event) => { const value = event.target.value as DirectProvider; setProvider(value); setCredentialKind(["stripe", "resend", "klaviyo", "postiz"].includes(value) ? "api_key" : "access_token"); }} disabled={!isAdmin}>{(["stripe", "resend", "whatsapp", "shopify", "hubspot", "klaviyo", "meta_page", "postiz"] as DirectProvider[]).map((item) => <option key={item} value={item}>{item === "meta_page" ? "Facebook Page publishing" : item === "postiz" ? "Postiz social publishing" : item}</option>)}</select></Field>
                 <Field label="Account label"><input value={accountName} onChange={(event) => setAccountName(event.target.value)} minLength={2} maxLength={180} required disabled={!isAdmin} /></Field>
@@ -110,7 +110,7 @@ export default function Operations() {
                 <Field label={provider === "meta_page" ? "Page access token" : "Secret"} hint={provider === "meta_page" ? "Use a Page access token for this exact Page with the read and publishing permissions granted by Meta. The token is encrypted and never returned; saving does not test it." : provider === "postiz" ? "Use an organization API key or a pos_ OAuth token. It is sent in the direct Authorization header, encrypted at rest, and never returned. Saving does not test it." : "Sent to the server over this authenticated request; encrypted with AES-256-GCM and never returned."}><input type="password" autoComplete="off" value={credential} onChange={(event) => setCredential(event.target.value)} minLength={8} maxLength={16384} required disabled={!isAdmin} /></Field>
                 <ActionButton type="submit" loading={saveCredential.isPending} disabled={!isAdmin || busy}>Save login details</ActionButton>
               </form>
-              <p className="selection-copy">Google Ads and Meta use OAuth from an existing connection. <Link to="/settings">Create the account shell in Settings</Link>, then authorize it below. Saving is not a successful connection test.</p>
+              <p className="selection-copy">Google Ads and Meta connect when you sign in to your account. <Link to="/settings">Create the account shell in Settings</Link>, then authorize it below. Saving is not a successful connection test.</p>
             </Panel>
             <Panel>
               <div className="panel-heading"><div><span className="eyebrow">Durable work</span><h2>Create an executable schedule</h2></div><ShieldCheck className="size-5 text-[var(--cyan)]" /></div>
@@ -121,7 +121,7 @@ export default function Operations() {
                 {jobKind === "warehouse_sync" ? <Field label="Connection"><select value={jobConnectionId} onChange={(event) => setJobConnectionId(event.target.value)} required disabled={!canWrite}><option value="">Choose a connection</option>{overview.data.connections.map((item) => <option key={item.id} value={item.id}>{item.accountName} · {item.provider}</option>)}</select></Field> : null}
                 <ActionButton type="submit" loading={createJob.isPending} disabled={!canWrite || busy}>Save schedule</ActionButton>
               </form>
-              <p className="selection-copy">Runs are idempotency-recorded, locked when claimed, and never automatically repeat an ambiguous provider side effect.</p>
+              <p className="selection-copy">Each run is recorded once and locked while it runs. It never repeats something a service may already have done.</p>
             </Panel>
           </div>
           <Panel>
@@ -130,8 +130,8 @@ export default function Operations() {
           </Panel>
           <div className="seo-two-column">
             <Panel>
-              <div className="panel-heading"><div><span className="eyebrow">Run ledger</span><h2>Synchronization evidence</h2></div></div>
-              {overview.data.syncRuns.length === 0 ? <EmptyState title="No sync runs" description="Run a Stripe sync after its tenant credential passes the provider test." /> : <div className="table-scroll"><table><thead><tr><th>Run</th><th>Status</th><th>Rows</th><th>Evidence</th></tr></thead><tbody>{overview.data.syncRuns.map((run) => <tr key={run.id}><td>#{run.id}<small>{run.mode} · {dateLabel(run.startedAt)}</small></td><td><StatusBadge value={run.status} /></td><td>{run.rowsRead} read / {run.rowsWritten} changed<small>{run.pagesRead} pages · source total {run.sourceRows ?? "not exposed"}</small></td><td>{run.message}<small>External call: {run.externalCallMade ? "yes" : "no"}</small></td></tr>)}</tbody></table></div>}
+              <div className="panel-heading"><div><span className="eyebrow">Run history</span><h2>Synchronization evidence</h2></div></div>
+              {overview.data.syncRuns.length === 0 ? <EmptyState title="No sync runs" description="Sync Stripe once its connection test passes." /> : <div className="table-scroll"><table><thead><tr><th>Run</th><th>Status</th><th>Rows</th><th>Evidence</th></tr></thead><tbody>{overview.data.syncRuns.map((run) => <tr key={run.id}><td>#{run.id}<small>{run.mode} · {dateLabel(run.startedAt)}</small></td><td><StatusBadge value={run.status} /></td><td>{run.rowsRead} read / {run.rowsWritten} changed<small>{run.pagesRead} pages · source total {run.sourceRows ?? "not exposed"}</small></td><td>{run.message}<small>External call: {run.externalCallMade ? "yes" : "no"}</small></td></tr>)}</tbody></table></div>}
             </Panel>
             <Panel>
               <div className="panel-heading"><div><span className="eyebrow">Recovery</span><h2>Quarantine & notifications</h2></div></div>
@@ -139,7 +139,7 @@ export default function Operations() {
             </Panel>
           </div>
           <Panel>
-            <div className="panel-heading"><div><span className="eyebrow">Automation ledger</span><h2>Schedules and actual runs</h2></div></div>
+            <div className="panel-heading"><div><span className="eyebrow">Automation history</span><h2>Schedules and actual runs</h2></div></div>
             {overview.data.jobs.length === 0 ? <EmptyState title="No general schedules" description="Create a performance, synchronization, or creative review executor above." /> : <div className="table-scroll"><table><thead><tr><th>Schedule</th><th>Next run</th><th>Latest execution</th><th>Action</th></tr></thead><tbody>{overview.data.jobs.filter((job) => job.kind !== "seo_audit").map((job) => { const latest = overview.data!.automationRuns.find((run) => run.jobId === job.id); return <tr key={job.id}><td><strong>{job.name}</strong><small>{job.kind} · {job.frequency}</small></td><td>{dateLabel(job.nextRunAt)}</td><td>{latest ? <><StatusBadge value={latest.status} /><small>{latest.message}</small></> : "Not run"}</td><td><ActionButton variant="secondary" disabled={!canWrite || busy} loading={runJob.isPending && runJob.variables?.jobId === job.id} onClick={() => runJob.mutate({ workspaceId: workspaceId!, jobId: job.id, idempotencyKey: crypto.randomUUID() })}><Play className="size-4" />Run now</ActionButton></td></tr>; })}</tbody></table></div>}
           </Panel>
         </>

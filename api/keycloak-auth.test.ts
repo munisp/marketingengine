@@ -29,9 +29,9 @@ const audience = "marketing-gateway";
 const subject = "user-123";
 const originalEnvironment = { ...process.env };
 
-async function token(algorithm = "RS256", tokenAudience = audience) {
+async function token(algorithm = "RS256", tokenAudience = audience, emailVerified = true) {
   const signingKey = algorithm === "RS256" ? privateKey : await importJWK({ ...privateJwk, alg: algorithm }, algorithm);
-  return new SignJWT({ email: "tenant@example.com", name: "Tenant User", workspace_id: "101" })
+  return new SignJWT({ email: "tenant@example.com", email_verified: emailVerified, name: "Tenant User", workspace_id: "101" })
     .setProtectedHeader({ alg: algorithm, kid: "marketing-test" })
     .setIssuer(issuer)
     .setAudience(tokenAudience)
@@ -82,6 +82,11 @@ describe("Keycloak authentication", () => {
       unionId: expect.stringMatching(/^keycloak_[a-f0-9]{48}$/),
       lastSignInAt: expect.any(Date),
     }));
+  });
+
+  it("ignores an email address Keycloak has not verified (self sign-up can type anyone's address)", async () => {
+    await authenticateKeycloakRequest(new Headers({ authorization: `Bearer ${await token("RS256", audience, false)}` }));
+    expect(database.upsertUser).toHaveBeenLastCalledWith(expect.objectContaining({ email: null, name: "Tenant User" }));
   });
 
   it("rejects the wrong audience", async () => {

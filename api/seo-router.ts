@@ -15,6 +15,7 @@ import { publicAiError } from "./ai-errors";
 import { fetchSearchConsoleMetrics, inspectSearchConsoleUrl } from "./providers/search-console";
 import { scrapeFirecrawlPage } from "./providers/growth";
 import { ProviderConfigurationError } from "./providers/http";
+import { mustBeSomeoneElse } from "./lib/super-admin";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
@@ -307,7 +308,7 @@ export const seoRouter = createRouter({
       await getDb().update(seoProjects).set({ status: "draft", reviewedBy: null }).where(eq(seoProjects.id, project.id));
     } else {
       await assertWorkspaceAdmin(ctx, input.workspaceId);
-      if (project.createdBy === ctx.user.id) throw new TRPCError({ code: "FORBIDDEN", message: "A second workspace administrator must review SEO publication" });
+      if (mustBeSomeoneElse(project.createdBy, ctx.user)) throw new TRPCError({ code: "FORBIDDEN", message: "A second workspace administrator must review SEO publication" });
       if (!project.brief || !project.draft) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "A brief and draft are required before approval" });
       await getDb().update(seoProjects).set({
         status: input.decision,

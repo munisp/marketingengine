@@ -254,3 +254,35 @@ export async function readLocalObject(key: string): Promise<{ bytes: Buffer; con
     return null;
   }
 }
+
+// Files are served from the app's own origin, so a stored HTML/SVG/XML file opened inline would run its scripts
+// with the viewer's session (stored XSS). Only these passive media types are shown inline; everything else is a
+// download with a neutral type. Every response also carries nosniff and a sandbox CSP, so even a mislabelled
+// file cannot execute.
+const INLINE_TYPES = new Set([
+  "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif",
+  "video/mp4", "video/webm", "video/quicktime",
+  "audio/wav", "audio/x-wav", "audio/wave", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/webm",
+  "application/pdf", "text/plain", "text/csv",
+]);
+
+// Types that browsers can execute as documents or scripts; refused at upload time as well.
+export const ACTIVE_CONTENT_TYPES = new Set([
+  "text/html", "application/xhtml+xml", "image/svg+xml", "text/xml", "application/xml",
+  "text/javascript", "application/javascript", "application/ecmascript", "text/ecmascript", "application/x-javascript",
+]);
+
+export function fileResponseHeaders(contentType: string, key: string, download: boolean): Record<string, string> {
+  const type = contentType.split(";")[0]!.trim().toLowerCase();
+  const inline = !download && INLINE_TYPES.has(type);
+  const filename = (key.split("/").pop() ?? "file").replace(/[^\w.\-]+/g, "_");
+  return {
+    "content-type": inline ? (type.startsWith("text/") ? `${type}; charset=utf-8` : type) : "application/octet-stream",
+    "content-disposition": `${inline ? "inline" : "attachment"}; filename="${filename}"`,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'",
+    "cross-origin-resource-policy": "same-origin",
+    "accept-ranges": "bytes",
+    "cache-control": "private, max-age=300",
+  };
+}

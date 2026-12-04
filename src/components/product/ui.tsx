@@ -35,9 +35,9 @@ export function PageTitle({ eyebrow, title, description, actions }: { eyebrow: s
   return (
     <header className="page-title">
       <div>
-        <div className="eyebrow">{plain ? plain.group : t(eyebrow)}</div>
-        <h1>{plain ? plain.title : t(title)}</h1>
-        <p>{plain ? plain.description : t(description)}</p>
+        <div className="eyebrow">{t(plain ? plain.group : eyebrow)}</div>
+        <h1>{t(plain ? plain.title : title)}</h1>
+        <p>{t(plain ? plain.description : description)}</p>
       </div>
       {actions ? <div className="page-actions"><LocalizedView>{actions}</LocalizedView></div> : null}
     </header>
@@ -160,4 +160,10 @@ export function DotField() {
 export function Bar({ value, max, tone = "cyan" }: { value: number; max: number; tone?: "cyan" | "green" | "muted" }) {
   const width = max > 0 ? Math.max(2, Math.min(100, Math.abs(value) / max * 100)) : 0;
   return <div className="bar-track" aria-hidden="true"><div className={`bar-fill bar-${tone}`} style={{ width: `${width}%` }} /></div>;
+}
+
+// Translates one interface string where the surrounding JSX is not inside a LocalizedView host element.
+export function Localized({ text }: { text: string }) {
+  const { t } = useLocale();
+  return <>{t(text)}</>;
 }

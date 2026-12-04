@@ -58,7 +58,7 @@ const nigeria: MarketBlueprint = {
   timeZone: "Africa/Lagos",
   locations: ["Lagos", "Abuja", "Port Harcourt", "Ibadan", "Benin City", "Other Nigerian market"],
   paymentMethods: ["cash", "pos", "transfer", "paystack", "flutterwave", "other"],
-  intro: "A WhatsApp-first, low-bandwidth launch path for Nigerian SMEs. Start with one offer, one service area and one measurable sales ledger; add channels only after follow-up and record-keeping work.",
+  intro: "A WhatsApp-first, low-bandwidth launch path for Nigerian SMEs. Start with one offer, one service area and one sales record you can measure; add channels only once follow-up and record-keeping work.",
   paymentNote: "Record NGN gross sales separately from imported net settlements and fees. Paystack, Flutterwave, transfer and POS rows are reconciled from your CSV exports; no live provider synchronization is implied.",
   privacyNote: "Use permission-based contact, identify the business, honor opt-outs and collect only the customer details needed for the enquiry. Confirm current Nigeria Data Protection Act and sector obligations with a qualified local adviser.",
   domains: [

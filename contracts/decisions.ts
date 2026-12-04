@@ -37,13 +37,13 @@ export const decisionUseCaseLabels: Record<DecisionUseCase, string> = {
 };
 
 export const decisionUseCaseDescriptions: Record<DecisionUseCase, string> = {
-  engager_triage: "Routes permissioned inbound intent after deterministic suppression checks. It never sends outreach.",
+  engager_triage: "Routes enquiries from people who gave permission, after checking the opt-out list. It never sends messages.",
   seo_workflow: "Selects refresh, consolidation, rewrite, evidence, or human routes. Search and ROI arithmetic stay in code.",
   video_moments: "Ranks supplied moments and flags storyboard risk. It does not clear rights or start media production.",
   creative_qa: "Classifies creative and identifies pre-flight review needs. It cannot declare assets legally cleared.",
   approval_triage: "Assigns review specialization and evidence gaps without changing approval or provider state.",
   kimi_routing: "Chooses no-model, evidence, Kimi, clarification, or specialist handling with bounded output checks.",
-  local_service: "Classifies the request; deterministic eligibility, rate cards, and zone rules calculate any quote.",
+  local_service: "Works out what is being asked; fixed eligibility rules, price lists and zone rules calculate any quote.",
 };
 
 export const decisionRoutes: Record<DecisionUseCase, string[]> = {
