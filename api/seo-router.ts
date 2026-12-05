@@ -16,6 +16,7 @@ import { fetchSearchConsoleMetrics, inspectSearchConsoleUrl } from "./providers/
 import { scrapeFirecrawlPage } from "./providers/growth";
 import { ProviderConfigurationError } from "./providers/http";
 import { mustBeSomeoneElse } from "./lib/super-admin";
+import { cleanAiText } from "./lib/clean-ai-text";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
@@ -280,12 +281,13 @@ export const seoRouter = createRouter({
         system: "You are an evidence-bound SEO editor. Use only supplied Search Console, page-research and project evidence. Build a useful original brief and draft for the stated audience. Do not invent rankings, customer results, product claims, quotations, links or indexing status. Mark unsupported claims as evidence needed. The draft requires human review and is not publication-ready automatically.",
         prompt: JSON.stringify({ project: { title: project.title, targetQuery: project.targetQuery, targetPage: project.targetPage, audience: project.audience, searchIntent: project.searchIntent, inspection: project.inspection }, searchConsoleEvidence: relevant, period }),
       });
-      const output = { ...result.object, evidenceTables: ["seo_metrics_daily", "user_supplied_project", "optional_page_research"], usage: result.usage };
+      const content = cleanAiText(result.object);
+      const output = { ...content, evidenceTables: ["seo_metrics_daily", "user_supplied_project", "optional_page_research"], usage: result.usage };
       await db.update(seoProjects).set({
         brief: output,
-        draft: result.object.draft,
-        searchIntent: result.object.searchIntent,
-        audience: result.object.audience,
+        draft: content.draft,
+        searchIntent: content.searchIntent,
+        audience: content.audience,
         status: "in_review",
       }).where(and(eq(seoProjects.id, input.projectId), eq(seoProjects.workspaceId, input.workspaceId)));
       await db.update(agentRuns).set({ status: "completed", output, modelId: defaultModelId, completedAt: new Date() }).where(eq(agentRuns.id, runId));

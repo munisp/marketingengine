@@ -116,6 +116,7 @@ export default function Video() {
   const [prompt, setPrompt] = useState("");
   const [sourceStorageKey, setSourceStorageKey] = useState("");
   const [renderSpec, setRenderSpec] = useState("");
+  const [presenterDescription, setPresenterDescription] = useState("a friendly Nigerian woman in her late twenties, smart casual clothes");
   const [finalRunId, setFinalRunId] = useState(0);
   const [captionsConfirmed, setCaptionsConfirmed] = useState(false);
   const [accessibilityConfirmed, setAccessibilityConfirmed] = useState(false);
@@ -124,6 +125,12 @@ export default function Video() {
   const invalidate = async () => {
     await utils.video.list.invalidate();
   };
+  const makePresenter = trpc.video.makePresenter.useMutation({
+    onSuccess: async result => {
+      await files.refetch();
+      setSourceStorageKey(result.key);
+    },
+  });
   const create = trpc.video.create.useMutation({
     onSuccess: async result => {
       await invalidate();
@@ -711,7 +718,7 @@ export default function Video() {
         title="Make voice, picture, presenter or video"
         description={
           LOCAL_MEDIA
-            ? "Voice, image cards, the talking presenter (avatar) and the final video are made on our own servers (no provider credits). Avatar and final render run in the background; press Refresh on the run until it completes."
+            ? "Voice, AI pictures, the talking presenter (avatar) and the final video are made on our own servers (no provider credits). Avatar and final render run in the background; press Refresh on the run until it completes."
             : "This may consume provider credits. Each submission is deliberate, idempotent and recorded. Queued acceptance is not media completion."
         }
       >
@@ -840,6 +847,43 @@ export default function Video() {
                 ))}
               </select>
             </Field>
+          ) : null}
+          {LOCAL_MEDIA && stage === "avatar" && selected ? (
+            <div className="presenter-maker">
+              <Field
+                label="No photo? Make a presenter"
+                hint="Makes a portrait of a person who does not exist, so no one's likeness is used. It is picked above when ready (about 5 seconds)."
+              >
+                <input
+                  value={presenterDescription}
+                  minLength={5}
+                  maxLength={500}
+                  onChange={event => setPresenterDescription(event.target.value)}
+                />
+              </Field>
+              <ActionButton
+                type="button"
+                variant="secondary"
+                loading={makePresenter.isPending}
+                disabled={!workspaceId || presenterDescription.trim().length < 5}
+                onClick={() =>
+                  workspaceId &&
+                  makePresenter.mutate({
+                    workspaceId,
+                    projectId: selected.id,
+                    description: presenterDescription,
+                    seed: Math.floor(Math.random() * 1_000_000),
+                  })
+                }
+              >
+                Make presenter photo
+              </ActionButton>
+              {makePresenter.error ? (
+                <Notice tone="error" title="Presenter photo failed">
+                  {makePresenter.error.message}
+                </Notice>
+              ) : null}
+            </div>
           ) : null}
           {!files.data?.length &&
           SOURCE_REQUIRED.includes(stage) ? (

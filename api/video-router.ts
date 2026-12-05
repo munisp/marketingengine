@@ -34,6 +34,7 @@ import {
   LOCAL_PROVIDER,
   generateLocalImage,
   generateLocalSpeech,
+  generatePresenterPhoto,
   localMediaEnabled,
   refreshLocalRun,
   startLocalAvatar,
@@ -41,6 +42,8 @@ import {
   takeLocalRenderOutput,
 } from "./providers/local-media";
 import { mustBeSomeoneElse } from "./lib/super-admin";
+import { mediaFailure } from "./creative-router";
+import { cleanAiText } from "./lib/clean-ai-text";
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const projectInput = workspaceInput.extend({
@@ -372,7 +375,7 @@ export const videoRouter = createRouter({
           }),
         });
         const output = {
-          ...result.object,
+          ...cleanAiText(result.object),
           usage: result.usage,
           source: "user_supplied_source_content",
         };
@@ -478,6 +481,44 @@ export const videoRouter = createRouter({
         },
       });
       return { ok: true, status: input.decision };
+    }),
+
+  makePresenter: authedQuery
+    .input(
+      workspaceInput.extend({
+        projectId: z.number().int().positive(),
+        description: z.string().trim().min(5).max(500),
+        seed: z.number().int().min(0).max(2_147_483_647).optional(),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertWorkspaceWrite(ctx, input.workspaceId);
+      const project = await findProject(input.workspaceId, input.projectId);
+      if (!localMediaEnabled())
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Presenter photos are made on our own servers; this site uses external media providers." });
+      let photo: { bytes: Uint8Array; contentType: string };
+      try {
+        photo = await generatePresenterPhoto(input.description, input.seed ?? 0);
+      } catch (error) {
+        mediaFailure(error);
+      }
+      const saved = await persistMedia({
+        workspaceId: input.workspaceId,
+        userId: ctx.user.id,
+        projectId: project.id,
+        stage: "presenter",
+        bytes: photo.bytes,
+        contentType: photo.contentType,
+      });
+      await recordAudit({
+        workspaceId: input.workspaceId,
+        actorId: ctx.user.id,
+        action: "video.presenter_made",
+        entityType: "video_project",
+        entityId: project.id,
+        metadata: { synthetic: true, description: input.description },
+      });
+      return { key: saved.key, size: saved.size };
     }),
 
   startRun: authedQuery
