@@ -1,10 +1,10 @@
 module github.com/munisp/marketingengine/services/ledger-go
 
-go 1.24.0
+go 1.26
 
 require (
 	github.com/segmentio/kafka-go v0.4.49
-	github.com/tigerbeetle/tigerbeetle-go v0.17.10
+	github.com/tigerbeetle/tigerbeetle-go v0.18.0
 )
 
 require (
