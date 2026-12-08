@@ -13,6 +13,8 @@ import {
 import {
   amountToMinor,
   fillHandoffTemplate,
+  handoffPlaceholders,
+  unknownHandoffPlaceholders,
   normalizePhone,
   parseSalesCsv,
   parseSettlementsCsv,
@@ -214,6 +216,21 @@ export const launchpadRouter = createRouter({
     await getDb().update(marketProfiles).set({ checklist, updatedAt: new Date() }).where(and(eq(marketProfiles.workspaceId, input.workspaceId), eq(marketProfiles.id, profile.id)));
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "launchpad.checklist_updated", entityType: "market_profile", entityId: profile.id, metadata: { stepId: input.stepId, completed: input.completed } });
     return { checklist };
+  }),
+
+  setHandoffTemplate: authedQuery.input(profileInput.extend({
+    // null goes back to the category's default message
+    template: z.string().trim().min(20).max(1000).nullable(),
+  })).mutation(async ({ ctx, input }) => {
+    await assertWorkspaceWrite(ctx, input.workspaceId);
+    const profile = await requireMarketProfile(input.workspaceId, input.profileId);
+    if (input.template !== null) {
+      const unknown = unknownHandoffPlaceholders(input.template);
+      if (unknown.length) throw new TRPCError({ code: "BAD_REQUEST", message: `The message uses ${unknown.map((key) => `{{${key}}}`).join(", ")}, which the app can't fill in. Use only ${handoffPlaceholders.map((key) => `{{${key}}}`).join(", ")}.` });
+    }
+    await getDb().update(marketProfiles).set({ handoffTemplate: input.template, updatedAt: new Date() }).where(and(eq(marketProfiles.workspaceId, input.workspaceId), eq(marketProfiles.id, profile.id)));
+    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user!.id, action: "launchpad.handoff_template_updated", entityType: "market_profile", entityId: profile.id, metadata: { customised: input.template !== null } });
+    return { handoffTemplate: input.template };
   }),
 
   setLiteMode: authedQuery.input(profileInput.extend({ enabled: z.boolean() })).mutation(async ({ ctx, input }) => {
@@ -461,7 +478,7 @@ export const launchpadRouter = createRouter({
     const blueprint = getDomainBlueprint(profile.countryCode, profile.domainId)!;
     let phone: string;
     try { phone = normalizePhone(input.phone); } catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: error instanceof Error ? error.message : "Invalid phone number" }); }
-    const message = fillHandoffTemplate(blueprint.handoffTemplate, {
+    const message = fillHandoffTemplate(profile.handoffTemplate ?? blueprint.handoffTemplate, {
       customer_name: input.customerName,
       business_name: profile.businessName,
       location: profile.location,

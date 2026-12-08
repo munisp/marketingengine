@@ -12,6 +12,7 @@ import { recordAudit } from "./audit";
 import { kimiGw } from "./ai-provider";
 import { listModels } from "./ai-client";
 import { cleanAiText } from "./lib/clean-ai-text";
+import { scoresOutOf100 } from "./lib/review-scores";
 import { publicAiError } from "./ai-errors";
 
 const analysisSchema = z.object({
@@ -42,12 +43,12 @@ const conceptsSchema = z.object({
 const reviewSchema = z.object({
   title: z.string(),
   scores: z.object({
-    clarity: z.number().min(0).max(100),
-    evidence: z.number().min(0).max(100),
-    distinctiveness: z.number().min(0).max(100),
-    brandFit: z.number().min(0).max(100),
-    landingPageMatch: z.number().min(0).max(100),
-  }),
+    clarity: z.number().min(0).max(100).describe("0 to 100"),
+    evidence: z.number().min(0).max(100).describe("0 to 100"),
+    distinctiveness: z.number().min(0).max(100).describe("0 to 100"),
+    brandFit: z.number().min(0).max(100).describe("0 to 100"),
+    landingPageMatch: z.number().min(0).max(100).describe("0 to 100"),
+  }).describe("Each score is out of 100, where 100 is excellent; never a 1-5 or 1-10 scale."),
   reviewNotes: z.string(),
   revisionPriorities: z.array(z.string()).min(1).max(5),
   rightsChecks: z.array(z.string()).min(1).max(5),
@@ -125,10 +126,11 @@ export const agentRouter = createRouter({
         const result = await generateObject({
           model: kimiGw(defaultModelId),
           schema: reviewSchema,
-          system: "You are a rigorous creative director. Score only the supplied concept. Check clarity, evidence, distinctiveness, brand fit, landing-page match and rights. Do not claim to have watched or inspected media that was not supplied. Scores are review guidance, not predicted performance.",
+          system: "You are a rigorous creative director. Score only the supplied concept. Check clarity, evidence, distinctiveness, brand fit, landing-page match and rights. Do not claim to have watched or inspected media that was not supplied. Scores are review guidance, not predicted performance. Give every score out of 100 (for example 85), never on a 1-5 or 1-10 scale.",
           prompt: input.brief,
         });
-        output = cleanAiText(result.object);
+        const review = cleanAiText(result.object);
+        output = { ...review, scores: scoresOutOf100(review.scores) };
         usage = result.usage;
       }
       const completedOutput = { ...output, evidenceTables: input.kind === "performance_analysis" ? ["performance_daily", "revenue_events", "cost_events", "geo_metrics"] : ["user_supplied_brief"], usage };

@@ -45,6 +45,12 @@ import { mustBeSomeoneElse } from "./lib/super-admin";
 import { mediaFailure } from "./creative-router";
 import { cleanAiText } from "./lib/clean-ai-text";
 
+/** Storyboards saved before 2026-12-08 carried the AI run's token usage; it is not part of the storyboard. */
+function withoutRunMetadata(storyboard: Record<string, unknown>): Record<string, unknown> {
+  const { usage: _usage, ...rest } = storyboard;
+  return rest;
+}
+
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const projectInput = workspaceInput.extend({
   title: z.string().trim().min(3).max(240),
@@ -299,7 +305,7 @@ export const videoRouter = createRouter({
           title: input.title,
           sourceContent: input.sourceContent,
           aspectRatio: input.aspectRatio,
-          storyboard: input.storyboard,
+          storyboard: input.storyboard ? withoutRunMetadata(input.storyboard) : undefined,
           status: input.status,
           reviewedBy: input.status === "draft" ? null : undefined,
           rightsStatus: input.status === "draft" ? "unknown" : undefined,
@@ -374,14 +380,15 @@ export const videoRouter = createRouter({
             sourceContent: project.sourceContent,
           }),
         });
-        const output = {
+        // The storyboard people edit holds only the storyboard; the AI usage figures stay on the run record.
+        const storyboard = {
           ...cleanAiText(result.object),
-          usage: result.usage,
           source: "user_supplied_source_content",
         };
+        const output = { ...storyboard, usage: result.usage };
         await db
           .update(videoProjects)
-          .set({ storyboard: output, status: "in_review" })
+          .set({ storyboard, status: "in_review" })
           .where(eq(videoProjects.id, project.id));
         await db
           .update(agentRuns)
@@ -403,7 +410,7 @@ export const videoRouter = createRouter({
         return {
           id: runId,
           status: "completed" as const,
-          output,
+          output: storyboard,
           modelId: defaultModelId,
           reused: false,
         };

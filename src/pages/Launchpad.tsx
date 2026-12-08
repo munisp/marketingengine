@@ -34,6 +34,8 @@ import { loadOfflineSaleDrafts, saveOfflineSaleDrafts, type OfflineSaleDraft } f
 import {
   csvTemplate,
   launchpadMeasureDefinitions,
+  handoffPlaceholders,
+  unknownHandoffPlaceholders,
   salesCsvHeaders,
   settlementCsvHeaders,
   whatsappHandoffUrl,
@@ -305,6 +307,39 @@ function SettlementsWorkspace({ data, market }: { data: LaunchpadData; market: M
   );
 }
 
+function HandoffMessageEditor({ profile, blueprint }: { profile: NonNullable<LaunchpadData["profile"]>; blueprint: DomainBlueprint }) {
+  const { workspaceId, canWrite } = useWorkspace();
+  const utils = trpc.useUtils();
+  const current = profile.handoffTemplate ?? blueprint.handoffTemplate;
+  const [text, setText] = useState(current);
+  const [notice, setNotice] = useState("");
+  useEffect(() => { setText(current); }, [current]);
+  const save = trpc.launchpad.setHandoffTemplate.useMutation({
+    onSuccess: async (result) => {
+      await utils.launchpad.list.invalidate();
+      setNotice(result.handoffTemplate === null ? "Back to the standard message for this category." : "Your message is saved. New WhatsApp messages use it.");
+    },
+  });
+  const unknown = unknownHandoffPlaceholders(text);
+  const changed = text.trim() !== current.trim();
+  return (
+    <Panel><div className="launch-section-heading"><div><span className="eyebrow">{profile.handoffTemplate ? "Your own words" : `Standard message for ${blueprint.label.toLowerCase()}`}</span><h2>Your WhatsApp message</h2></div><MessageCircle className="size-5" /></div>
+      <form className="form-stack" onSubmit={(event) => { event.preventDefault(); if (workspaceId) save.mutate({ workspaceId, profileId: profile.id, template: text.trim() }); }}>
+        <Field label="Message" hint={`Write it the way you speak to your customers. These words are filled in for you: ${handoffPlaceholders.map((key) => `{{${key}}}`).join(", ")}.`}>
+          <textarea required minLength={20} maxLength={1000} rows={5} value={text} onChange={(event) => { setText(event.target.value); setNotice(""); }} />
+        </Field>
+        {unknown.length ? <Notice tone="warning" title="Some words can't be filled in">{unknown.map((key) => `{{${key}}}`).join(", ")} isn't one of the words the app fills in. Use only {handoffPlaceholders.map((key) => `{{${key}}}`).join(", ")}.</Notice> : null}
+        <div className="modal-actions">
+          {profile.handoffTemplate ? <ActionButton type="button" variant="ghost" loading={save.isPending && save.variables?.template === null} disabled={!canWrite} onClick={() => workspaceId && save.mutate({ workspaceId, profileId: profile.id, template: null })}>Use the standard message</ActionButton> : null}
+          <ActionButton type="submit" loading={save.isPending && save.variables?.template !== null} disabled={!canWrite || !changed || unknown.length > 0 || text.trim().length < 20}>Save message</ActionButton>
+        </div>
+      </form>
+      {save.error ? <Notice tone="error" title="The message wasn't saved">{save.error.message}</Notice> : null}
+      {notice ? <Notice tone="success" title="Saved">{notice}</Notice> : null}
+    </Panel>
+  );
+}
+
 function HandoffsWorkspace({ data, blueprint }: { data: LaunchpadData; blueprint: DomainBlueprint }) {
   const profile = data.profile!;
   const { workspaceId, canWrite } = useWorkspace();
@@ -342,9 +377,10 @@ function HandoffsWorkspace({ data, blueprint }: { data: LaunchpadData; blueprint
           {prepare.error ? <Notice tone="error" title="Handoff could not be prepared">{prepare.error.message}</Notice> : null}{markClicked.error ? <Notice tone="error" title="Link click could not be recorded">{markClicked.error.message}</Notice> : null}{notice ? <Notice tone="success" title="WhatsApp links updated">{notice}</Notice> : null}
         </Panel>
         <Panel className="handoff-preview"><div className="launch-section-heading"><div><span className="eyebrow">Review before opening</span><h2>Message preview</h2></div><StatusBadge value={prepared?.status ?? "not prepared"} /></div>
-          {prepared ? <><p>{prepared.message}</p><a className="button button-primary whatsapp-link" href={prepared.handoffUrl} target="_blank" rel="noreferrer" onClick={() => workspaceId && markClicked.mutate({ workspaceId, profileId: profile.id, handoffId: prepared.id })}>Open WhatsApp handoff<ArrowRight className="size-4" /></a><small>Clicking records only that this link was clicked. It does not update sent, delivered, read or booking status.</small></> : <><p>{blueprint.handoffTemplate}</p><small>Complete the form to replace placeholders with the active business and customer enquiry.</small></>}
+          {prepared ? <><p>{prepared.message}</p><a className="button button-primary whatsapp-link" href={prepared.handoffUrl} target="_blank" rel="noreferrer" onClick={() => workspaceId && markClicked.mutate({ workspaceId, profileId: profile.id, handoffId: prepared.id })}>Open WhatsApp handoff<ArrowRight className="size-4" /></a><small>Clicking records only that this link was clicked. It does not update sent, delivered, read or booking status.</small></> : <><p>{profile.handoffTemplate ?? blueprint.handoffTemplate}</p><small>Complete the form to replace placeholders with the active business and customer enquiry.</small></>}
         </Panel>
       </div>
+      <HandoffMessageEditor profile={profile} blueprint={blueprint} />
       <section className="market-ledger"><div className="launch-section-heading"><div><span className="eyebrow">Preparation evidence, not delivery evidence</span><h2>Recent handoffs</h2></div><span>{data.summary.handoffLinksClicked} all-time link clicks</span></div>{data.handoffs.length ? <div className="market-ledger-list">{data.handoffs.map((handoff) => <article key={handoff.id}><div><strong>{handoff.customerName}</strong><small>{handoff.phoneE164} · {handoff.status === "link_clicked" ? "link clicked" : "prepared"} · no external call</small><p>{handoff.enquiryContext}</p></div><div><a className="text-action" href={handoff.handoffUrl || whatsappHandoffUrl(handoff.phoneE164, handoff.message)} target="_blank" rel="noreferrer" onClick={() => workspaceId && markClicked.mutate({ workspaceId, profileId: profile.id, handoffId: handoff.id })}>Open link<ArrowRight className="size-4" /></a><StatusBadge value={handoff.status} /></div></article>)}</div> : <EmptyState title="No handoffs prepared" description="Create a user-reviewed link when a customer expects a direct service conversation." />}</section>
     </div></LocalizedView>
   );
@@ -379,6 +415,18 @@ export default function Launchpad() {
   const blueprint = getDomainBlueprint(countryCode, domainId)!;
   const query = trpc.launchpad.list.useQuery({ workspaceId: workspaceId ?? 0, countryCode, domainId, start, end }, { enabled: workspaceId !== null, staleTime: 60_000, refetchOnWindowFocus: false, retry: false });
   const liteMutation = trpc.launchpad.setLiteMode.useMutation({ onSuccess: async () => { await query.refetch(); } });
+  // Open on the guide this workspace activated (most recent first), not on the first category of the list.
+  // Only once per workspace, so a person who then picks another category is not pulled back.
+  const openedFor = useRef<number | null>(null);
+  const activatedProfiles = query.data?.profiles;
+  useEffect(() => {
+    if (!activatedProfiles || workspaceId === null || openedFor.current === workspaceId) return;
+    openedFor.current = workspaceId;
+    if (activatedProfiles.some((item) => item.countryCode === countryCode && item.domainId === domainId)) return;
+    const latest = [...activatedProfiles].filter((item) => item.status === "active" && getDomainBlueprint(item.countryCode, item.domainId))
+      .sort((a, b) => new Date(b.activatedAt ?? 0).getTime() - new Date(a.activatedAt ?? 0).getTime())[0];
+    if (latest) { setCountryCode(latest.countryCode); setDomainId(latest.domainId); }
+  }, [activatedProfiles, workspaceId, countryCode, domainId]);
   if (query.isLoading) return <LoadingState label="Loading your guided market workspace…" />;
   if (query.error) return <ErrorState error={query.error} />;
   if (!query.data) return null;

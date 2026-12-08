@@ -39,6 +39,13 @@ const SOURCE_REQUIRED = LOCAL_MEDIA
   ? ["avatar", "transcription", "motion_edit"]
   : ["transcription", "motion_edit", "final_render"];
 
+/** Older storyboards (and reused runs) carry the AI run's token usage, which is not something to edit. */
+function withoutUsage(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const { usage: _usage, ...rest } = value as Record<string, unknown>;
+  return rest;
+}
+
 function finalSpecTemplate(storyboardText: string, ratio: Ratio): string {
   let scenes: Array<{
     number?: number;
@@ -150,7 +157,7 @@ export default function Video() {
   const generate = trpc.video.generateStoryboard.useMutation({
     onSuccess: async result => {
       await invalidate();
-      if (result.output) setStoryboard(JSON.stringify(result.output, null, 2));
+      if (result.output) setStoryboard(JSON.stringify(withoutUsage(result.output), null, 2));
       setMessage(
         `AI storyboard ${result.reused ? "reused from its idempotent run" : "generated"}. Human and rights review remain mandatory.`
       );
@@ -204,7 +211,7 @@ export default function Video() {
     setSourceContent(project.sourceContent);
     setAspectRatio(project.aspectRatio as Ratio);
     setStoryboard(
-      project.storyboard ? JSON.stringify(project.storyboard, null, 2) : ""
+      project.storyboard ? JSON.stringify(withoutUsage(project.storyboard), null, 2) : ""
     );
     setRightsStatus(project.rightsStatus as typeof rightsStatus);
   };
