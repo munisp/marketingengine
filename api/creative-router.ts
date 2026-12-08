@@ -1,12 +1,24 @@
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { agentRuns, campaigns, creatives, swipeItems, users } from "@db/pg-schema";
+import { agentRuns, campaigns, creatives, storedFiles, swipeItems, users } from "@db/pg-schema";
 import { createRouter, authedQuery, publicQuery } from "./middleware";
 import { assertWorkspaceRead, assertWorkspaceWrite } from "./access";
 import { getDb } from "./queries/connection";
 import { recordAudit } from "./audit";
 import { mustBeSomeoneElse } from "./lib/super-admin";
+import { storage } from "./lib/storage";
+import { ProviderConfigurationError } from "./providers/http";
+import { generateFlyer, localMediaEnabled } from "./providers/local-media";
+
+const colour = z.string().regex(/^#[0-9A-Fa-f]{6}$/, "Use a colour like #1F3A2D");
+
+/** Turns a media-service failure into an error the person can act on. */
+export function mediaFailure(error: unknown): never {
+  if (error instanceof ProviderConfigurationError)
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Pictures are not switched on for this site yet (the picture service is not configured)." });
+  throw new TRPCError({ code: "BAD_GATEWAY", message: error instanceof Error ? error.message : "The picture service failed. Try again." });
+}
 
 const workspaceInput = z.object({ workspaceId: z.number().int().positive() });
 const score = z.number().int().min(0).max(100);
@@ -61,6 +73,56 @@ export const creativeRouter = createRouter({
     }).returning();
     await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: "creative.created", entityType: "creative", entityId: id });
     return { id };
+  }),
+
+  makeFlyer: authedQuery.input(workspaceInput.extend({
+    creativeId: z.number().int().positive(),
+    aspectRatio: z.enum(["1:1", "4:5", "9:16"]),
+    brandName: z.string().trim().min(1).max(60),
+    headline: z.string().trim().min(3).max(140),
+    body: z.string().trim().max(400).default(""),
+    callToAction: z.string().trim().min(2).max(40),
+    link: z.string().trim().min(3).max(200),
+    primaryColor: colour,
+    accentColor: colour,
+    picturePrompt: z.string().trim().min(10).max(1500),
+    logoKey: z.string().min(1).max(512).optional(),
+    seed: z.number().int().min(0).max(2_147_483_647).optional(),
+  })).mutation(async ({ ctx, input }) => {
+    await assertWorkspaceWrite(ctx, input.workspaceId);
+    if (!localMediaEnabled()) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Flyers are made on our own servers; this site uses external media providers." });
+    const db = getDb();
+    const creative = await db.query.creatives.findFirst({ where: and(eq(creatives.id, input.creativeId), eq(creatives.workspaceId, input.workspaceId)) });
+    if (!creative) throw new TRPCError({ code: "NOT_FOUND", message: "Creative not found in this workspace" });
+    let logo: Uint8Array | undefined;
+    if (input.logoKey) {
+      const file = await db.query.storedFiles.findFirst({ where: and(eq(storedFiles.workspaceId, input.workspaceId), eq(storedFiles.key, input.logoKey)) });
+      if (!file || !/^image\/(png|jpeg|webp)$/.test(file.contentType)) throw new TRPCError({ code: "BAD_REQUEST", message: "Choose a PNG, JPEG or WebP logo from this workspace's files" });
+      logo = await storage.readFile({ fileKey: file.key });
+    }
+    let flyer: { bytes: Uint8Array; contentType: string };
+    try {
+      flyer = await generateFlyer({ ...input, logo });
+    } catch (error) {
+      mediaFailure(error);
+    }
+    const ratio = input.aspectRatio.replace(":", "x");
+    const saved = await storage.uploadFile({
+      fileContent: flyer.bytes,
+      fileName: `workspaces/${input.workspaceId}/creative/${creative.id}/flyer-${ratio}-${crypto.randomUUID()}.png`,
+      contentType: flyer.contentType,
+    });
+    const [{ id }] = await db.insert(storedFiles).values({
+      workspaceId: input.workspaceId,
+      ownerId: ctx.user.id,
+      creativeId: creative.id,
+      key: saved.key,
+      fileName: `flyer-${creative.id}-${ratio}.png`,
+      size: saved.size,
+      contentType: saved.contentType,
+    }).returning({ id: storedFiles.id });
+    await recordAudit({ workspaceId: input.workspaceId, actorId: ctx.user.id, action: "creative.flyer_made", entityType: "stored_file", entityId: id, metadata: { creativeId: creative.id, aspectRatio: input.aspectRatio, logo: Boolean(logo) } });
+    return { id, key: saved.key, size: saved.size, fileName: `flyer-${creative.id}-${ratio}.png` };
   }),
 
   review: authedQuery.input(workspaceInput.extend({

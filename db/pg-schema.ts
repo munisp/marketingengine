@@ -1277,6 +1277,7 @@ export const marketProfiles = pgTable(
       .notNull()
       .default({}),
     liteMode: boolean("lite_mode").notNull().default(false),
+    handoffTemplate: text("handoff_template"),
     status: varchar("status", { length: 20 })
       .$type<"active" | "paused">()
       .notNull()

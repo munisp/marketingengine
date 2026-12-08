@@ -69,6 +69,9 @@ export type LaunchpadProfileView = {
   checklist: Record<string, boolean>;
   liteMode: boolean;
   status: "active" | "paused";
+  activatedAt?: Date | string | null;
+  /** The business's own WhatsApp hand-off message; null means the category's default is used. */
+  handoffTemplate?: string | null;
 };
 
 export type LaunchpadSaleView = {
@@ -278,8 +281,21 @@ export function normalizePhone(value: string): string {
   return normalized;
 }
 
+export const handoffPlaceholders = ["customer_name", "business_name", "location", "enquiry"] as const;
+
+/** Placeholders in a hand-off message that the app cannot fill; empty when the message is usable. */
+export function unknownHandoffPlaceholders(template: string): string[] {
+  const known = new Set<string>(handoffPlaceholders);
+  return [...template.matchAll(/\{\{\s*([^}]*?)\s*\}\}/g)].map((match) => match[1]!).filter((key) => !known.has(key));
+}
+
 export function fillHandoffTemplate(template: string, values: Record<string, string>): string {
-  return template.replace(/\{\{([a-z_]+)\}\}/g, (_, key: string) => values[key]?.trim() || "not provided");
+  return template.replace(/\{\{([a-z_]+)\}\}/g, (_, key: string, offset: number) => {
+    let value = values[key]?.trim() || "not provided";
+    // "You described: {{enquiry}}." with an enquiry that already ends in a full stop gave "..".
+    if (/^[.!?,;:]/.test(template.slice(offset + key.length + 4))) value = value.replace(/[.!?,;:]+$/, "");
+    return value;
+  });
 }
 
 export function whatsappHandoffUrl(phone: string, message: string): string {

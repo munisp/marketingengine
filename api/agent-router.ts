@@ -11,6 +11,8 @@ import { getDb } from "./queries/connection";
 import { recordAudit } from "./audit";
 import { kimiGw } from "./ai-provider";
 import { listModels } from "./ai-client";
+import { cleanAiText } from "./lib/clean-ai-text";
+import { scoresOutOf100 } from "./lib/review-scores";
 import { publicAiError } from "./ai-errors";
 
 const analysisSchema = z.object({
@@ -41,12 +43,12 @@ const conceptsSchema = z.object({
 const reviewSchema = z.object({
   title: z.string(),
   scores: z.object({
-    clarity: z.number().min(0).max(100),
-    evidence: z.number().min(0).max(100),
-    distinctiveness: z.number().min(0).max(100),
-    brandFit: z.number().min(0).max(100),
-    landingPageMatch: z.number().min(0).max(100),
-  }),
+    clarity: z.number().min(0).max(100).describe("0 to 100"),
+    evidence: z.number().min(0).max(100).describe("0 to 100"),
+    distinctiveness: z.number().min(0).max(100).describe("0 to 100"),
+    brandFit: z.number().min(0).max(100).describe("0 to 100"),
+    landingPageMatch: z.number().min(0).max(100).describe("0 to 100"),
+  }).describe("Each score is out of 100, where 100 is excellent; never a 1-5 or 1-10 scale."),
   reviewNotes: z.string(),
   revisionPriorities: z.array(z.string()).min(1).max(5),
   rightsChecks: z.array(z.string()).min(1).max(5),
@@ -109,7 +111,7 @@ export const agentRouter = createRouter({
           system: "You are a warehouse-first marketing performance analyst. Use only the supplied JSON evidence. Distinguish delivery facts, warehouse-attributed revenue and operating costs. Never invent conversion lift or causal claims. If sampleData is true, state that findings concern synthetic demonstration facts. Recommend validate-only next steps, not unapproved platform writes.",
           prompt: `Workspace question: ${input.brief}\n\nEvidence from performance_daily, revenue_events, cost_events and geo_metrics:\n${JSON.stringify(evidence)}`,
         });
-        output = result.object;
+        output = cleanAiText(result.object);
         usage = result.usage;
       } else if (input.kind === "static_concepts") {
         const result = await generateObject({
@@ -118,16 +120,17 @@ export const agentRouter = createRouter({
           system: "You are a direct-response creative strategist. Produce exactly five meaningfully differentiated static-ad concepts from the supplied evidence. Do not invent customer results, product capabilities, media assets or rights. Each concept must identify what evidence supports it and what still requires human verification.",
           prompt: `Brand URL supplied by workspace: ${workspace.brandUrl ?? "not supplied"}\n\nCreative brief:\n${input.brief}`,
         });
-        output = result.object;
+        output = cleanAiText(result.object);
         usage = result.usage;
       } else {
         const result = await generateObject({
           model: kimiGw(defaultModelId),
           schema: reviewSchema,
-          system: "You are a rigorous creative director. Score only the supplied concept. Check clarity, evidence, distinctiveness, brand fit, landing-page match and rights. Do not claim to have watched or inspected media that was not supplied. Scores are review guidance, not predicted performance.",
+          system: "You are a rigorous creative director. Score only the supplied concept. Check clarity, evidence, distinctiveness, brand fit, landing-page match and rights. Do not claim to have watched or inspected media that was not supplied. Scores are review guidance, not predicted performance. Give every score out of 100 (for example 85), never on a 1-5 or 1-10 scale.",
           prompt: input.brief,
         });
-        output = result.object;
+        const review = cleanAiText(result.object);
+        output = { ...review, scores: scoresOutOf100(review.scores) };
         usage = result.usage;
       }
       const completedOutput = { ...output, evidenceTables: input.kind === "performance_analysis" ? ["performance_daily", "revenue_events", "cost_events", "geo_metrics"] : ["user_supplied_brief"], usage };

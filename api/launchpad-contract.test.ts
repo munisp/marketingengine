@@ -3,6 +3,7 @@ import {
   amountToMinor,
   csvTemplate,
   fillHandoffTemplate,
+  unknownHandoffPlaceholders,
   normalizePhone,
   parseSalesCsv,
   parseSettlementsCsv,
@@ -172,5 +173,19 @@ describe("novice external setup and advertising catalog", () => {
     expect(draftPlanView(plan)).toMatchObject({ plannedSpendMinor: 7_000_000, breakEvenSales: 24, status: "draft", externalCampaignCreated: false });
     expect(draftPlanView({ ...plan, contributionPerSaleMinor: null }).breakEvenSales).toBeNull();
     expect(mailingListGuide.safeguards.join(" ")).toContain("Do not buy, rent, scrape");
+  });
+});
+
+describe("hand-off message fixes (2026-12-08)", () => {
+  it("does not double the full stop when the enquiry already ends with one", () => {
+    const message = fillHandoffTemplate("Your enquiry is: {{enquiry}}. Please confirm.", { enquiry: "Saw the launch ad and asked how to start." });
+    expect(message).toBe("Your enquiry is: Saw the launch ad and asked how to start. Please confirm.");
+  });
+  it("keeps the enquiry's own punctuation when the message carries on without any", () => {
+    expect(fillHandoffTemplate("About {{enquiry}} we will reply", { enquiry: "prices?" })).toBe("About prices? we will reply");
+  });
+  it("names placeholders the app cannot fill", () => {
+    expect(unknownHandoffPlaceholders("Hi {{customer_name}}, about {{ product }} from {{business_name}}")).toEqual(["product"]);
+    expect(unknownHandoffPlaceholders("Hi {{customer_name}} at {{location}}: {{enquiry}}")).toEqual([]);
   });
 });
