@@ -275,7 +275,7 @@ export const ACTIVE_CONTENT_TYPES = new Set([
 export function fileResponseHeaders(contentType: string, key: string, download: boolean): Record<string, string> {
   const type = contentType.split(";")[0]!.trim().toLowerCase();
   const inline = !download && INLINE_TYPES.has(type);
-  const filename = (key.split("/").pop() ?? "file").replace(/[^\w.\-]+/g, "_");
+  const filename = (key.split("/").pop() ?? "file").replace(/[^\w.-]+/g, "_");
   return {
     "content-type": inline ? (type.startsWith("text/") ? `${type}; charset=utf-8` : type) : "application/octet-stream",
     "content-disposition": `${inline ? "inline" : "attachment"}; filename="${filename}"`,

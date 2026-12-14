@@ -1,3 +1,5 @@
+BEGIN;
+
 -- Super admins may approve their own work (newwave dev decision, 2026-12-04).
 --
 -- Before this migration every approval table refused a row whose approver equals its author. Platform super
@@ -93,3 +95,5 @@ ALTER TABLE creatives ADD CONSTRAINT creative_independent_approval CHECK (
     AND (reviewed_by <> owner_id OR self_approved)
   )
 );
+
+COMMIT;
