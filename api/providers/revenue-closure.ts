@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 import type { Connection } from "@db/pg-schema";
 import type { TenantSecret } from "../credential-vault";
 import { requestProviderForm, requestProviderJson } from "./http";
+import { isAllowedCheckoutUrl, stripeApiBase } from "./stripe-endpoint";
 
 export async function sendStatementEmail(input: {
   secret: TenantSecret;
@@ -63,12 +64,12 @@ export async function createStripeStatementCheckout(input: {
   input.onExternalCall?.();
   const result = await requestProviderForm<{ id?: string; url?: string }>({
     provider: "stripe",
-    url: "https://api.stripe.com/v1/checkout/sessions",
+    url: `${stripeApiBase()}/v1/checkout/sessions`,
     headers: { authorization: `Bearer ${input.secret.apiKey}` },
     form,
   });
   if (!result.id || !/^cs_[A-Za-z0-9_]+$/.test(result.id) || !result.url) throw new TRPCError({ code: "BAD_GATEWAY", message: "Stripe did not return a usable Checkout Session ID and URL" });
   const paymentUrl = new URL(result.url);
-  if (paymentUrl.protocol !== "https:" || paymentUrl.hostname !== "checkout.stripe.com") throw new TRPCError({ code: "BAD_GATEWAY", message: "Stripe returned an unexpected checkout origin" });
+  if (!isAllowedCheckoutUrl(paymentUrl)) throw new TRPCError({ code: "BAD_GATEWAY", message: "Stripe returned an unexpected checkout origin" });
   return { externalSessionId: result.id, paymentUrl: paymentUrl.toString(), evidence: { requestAccepted: true, paymentCompleted: false } };
 }

@@ -86,6 +86,31 @@ async function withNestedContext<T>(
   }
 }
 
+/**
+ * Runs one step inside a savepoint of the current request transaction. If the step fails, only its own statements are
+ * rolled back, so the request can still record the failure (a failed statement would otherwise abort the whole
+ * transaction and every later query, including the failure record, would be refused).
+ */
+export async function withSavepoint<T>(work: () => Promise<T>): Promise<T> {
+  const context = transactionStorage.getStore();
+  if (!context) throw new Error("No active PostgreSQL transaction; use withTenantTransaction or withSystemTransaction");
+  const savepoint = `marketing_step_${++savepointSequence}`;
+  await context.db.execute(sql.raw(`SAVEPOINT ${savepoint}`));
+  try {
+    const result = await work();
+    await context.db.execute(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+    return result;
+  } catch (error) {
+    try {
+      await context.db.execute(sql.raw(`ROLLBACK TO SAVEPOINT ${savepoint}`));
+      await context.db.execute(sql.raw(`RELEASE SAVEPOINT ${savepoint}`));
+    } catch {
+      // Preserve the step's error; the outer transaction will roll back if it cannot continue.
+    }
+    throw error;
+  }
+}
+
 export async function withTenantTransaction<T>(
   tenant: PostgresTenant,
   work: () => Promise<T>,

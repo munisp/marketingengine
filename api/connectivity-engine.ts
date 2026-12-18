@@ -22,6 +22,7 @@ import { requireTenantSecret } from "./providers/tenant";
 import { getDb } from "./queries/connection";
 import { generatePerformanceReport, ReportConfigurationError, type ReportStorage } from "./reporting-engine";
 import { executeIntelligenceObservation } from "./intelligence-jobs";
+import { stripeApiBase } from "./providers/stripe-endpoint";
 
 const MAX_SYNC_PAGES = 5;
 
@@ -106,6 +107,8 @@ function normalizeStripeIntent(row: StripeIntent) {
         : 0,
       currency: row.currency.toUpperCase(),
       livemode: row.livemode === true,
+      // The NewWave Integration Hub marks its objects simulation: true (never real money).
+      simulated: (row as { simulation?: unknown }).simulation === true,
       metadata: stripeMetadata(row.metadata),
     } satisfies Record<string, unknown>,
     sourceCreatedAt: new Date(Number(row.created) * 1000),
@@ -139,6 +142,8 @@ function normalizeStripeCharge(row: StripeCharge) {
       amountCaptured: row.amount_captured,
       currency: row.currency.toUpperCase(),
       livemode: row.livemode === true,
+      // The NewWave Integration Hub marks its objects simulation: true (never real money).
+      simulated: (row as { simulation?: unknown }).simulation === true,
       metadata: stripeMetadata(row.metadata),
     } satisfies Record<string, unknown>,
     sourceCreatedAt: new Date(Number(row.created) * 1000),
@@ -568,27 +573,33 @@ export async function synchronizeConnection(input: {
       },
     ] as const;
     for (const resource of resources) {
-      let startingAfter =
+      // Stripe lists are newest first. A full sync walks down from the top with starting_after. An incremental sync
+      // starts at the newest id seen last time and walks UP with ending_before (starting_after from that id would
+      // return older rows and miss every new payment).
+      const since =
         typeof previous[resource.key] === "string"
           ? String(previous[resource.key])
           : undefined;
+      let endingBefore = since;
+      let startingAfter: string | undefined;
+      if (since) nextCursor[resource.key] = since;
       for (let page = 0; page < MAX_SYNC_PAGES; page += 1) {
         const query = new URLSearchParams({ limit: "100" });
-        if (startingAfter) query.set("starting_after", startingAfter);
+        if (since && endingBefore) query.set("ending_before", endingBefore);
+        else if (startingAfter) query.set("starting_after", startingAfter);
         externalCallMade = true;
         const result = await requestProviderJson<
           StripeList<StripeIntent & StripeBalance & StripeCharge>
         >({
           provider: "stripe",
-          url: `https://api.stripe.com/v1/${resource.path}?${query}`,
+          url: `${stripeApiBase()}/v1/${resource.path}?${query}`,
           headers: { authorization: `Bearer ${secret.apiKey}` },
           maxBytes: 5_000_000,
         });
         const rows = Array.isArray(result.data) ? result.data : [];
-        if (page === 0 && rows[0] && typeof rows[0].id === "string")
+        // The newest id read so far becomes the next incremental starting point.
+        if (rows[0] && typeof rows[0].id === "string" && (since || page === 0))
           nextCursor[resource.key] = rows[0].id;
-        else if (!nextCursor[resource.key] && startingAfter)
-          nextCursor[resource.key] = startingAfter;
         pagesRead += 1;
         for (const row of rows) {
           rowsRead += 1;
@@ -648,14 +659,16 @@ export async function synchronizeConnection(input: {
             rowsWritten += 1;
         }
         if (!result.has_more || rows.length === 0) break;
-        const last = rows.at(-1);
-        if (!last || typeof last.id !== "string" || last.id === startingAfter)
+        const edge = since ? rows[0] : rows.at(-1);
+        const current = since ? endingBefore : startingAfter;
+        if (!edge || typeof edge.id !== "string" || edge.id === current)
           throw new ProviderRequestError(
             "stripe",
             null,
             "Stripe pagination did not advance; the sync stopped instead of looping"
           );
-        startingAfter = last.id;
+        if (since) endingBefore = edge.id;
+        else startingAfter = edge.id;
         if (page === MAX_SYNC_PAGES - 1 && result.has_more)
           nextCursor[`${resource.key}BackfillRemaining`] = true;
       }

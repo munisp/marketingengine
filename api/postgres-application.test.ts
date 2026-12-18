@@ -4205,6 +4205,89 @@ describe("connectivity and CRM synchronization integration", () => {
     );
   }, 60_000);
 
+  it("keeps the request transaction usable after a failed step inside withSavepoint", async () => {
+    const rowsOf = (result: unknown) => ((result as { rows?: Record<string, unknown>[] }).rows ?? (result as Record<string, unknown>[]));
+    await connection.withSystemTransaction(null, async () => {
+      const db = connection.getDb();
+      await expect(connection.withSavepoint(() => db.execute(sql`select 1 / 0`))).rejects.toBeTruthy();
+      expect(Number(rowsOf(await db.execute(sql`select 42 as answer`))[0]?.answer)).toBe(42);
+    });
+    // Without the savepoint the same failure aborts the transaction: the next query is refused (the original bug).
+    await expect(connection.withSystemTransaction(null, async () => {
+      const db = connection.getDb();
+      await db.execute(sql`select 1 / 0`).catch(() => undefined);
+      await db.execute(sql`select 42 as answer`);
+    })).rejects.toBeTruthy();
+  }, 60_000);
+
+  it("syncs new Stripe payments incrementally (ending_before the newest id seen), not older ones", async () => {
+    const caller = appRouter.createCaller(context(owner));
+    const stripeConnectionId = (
+      await caller.connectivity.saveDirectCredential({
+        workspaceId: syncWorkspaceId,
+        provider: "stripe",
+        accountName: "Synthetic Stripe pagination",
+        credential: "rk_test_synthetic_pagination",
+        credentialKind: "api_key",
+      })
+    ).id;
+    // A fake Stripe list, newest first, one row per page, honouring starting_after and ending_before like Stripe.
+    const intents: Record<string, unknown>[] = [];
+    const add = (n: number) =>
+      intents.unshift({ id: `pi_page_${n}`, object: "payment_intent", status: "succeeded", amount: 1000 * n, amount_received: 1000 * n,
+        currency: "ngn", created: 1_800_000_000 + n, livemode: false, metadata: {} });
+    [1, 2, 3].forEach(add);
+    const listUrls: string[] = [];
+    const fetchMock = vi.fn().mockImplementation(async (input: unknown) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/v1/account"))
+        return new Response(JSON.stringify({ id: "acct_pagination", business_profile: { name: "Synthetic" } }), { status: 200 });
+      listUrls.push(`${url.pathname}?${url.searchParams}`);
+      const rows = url.pathname.endsWith("/payment_intents") ? intents : [];
+      const after = url.searchParams.get("starting_after");
+      const before = url.searchParams.get("ending_before");
+      let page: Record<string, unknown>[];
+      let hasMore: boolean;
+      if (before) {
+        const newer = rows.slice(0, Math.max(0, rows.findIndex(r => r.id === before)));
+        page = newer.slice(-1);
+        hasMore = newer.length > 1;
+      } else {
+        const start = after ? rows.findIndex(r => r.id === after) + 1 : 0;
+        page = rows.slice(start, start + 1);
+        hasMore = start + 1 < rows.length;
+      }
+      return new Response(JSON.stringify({ object: "list", data: page, has_more: hasMore }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      await caller.connectivity.testConnection({ workspaceId: syncWorkspaceId, connectionId: stripeConnectionId });
+      const full = await caller.connectivity.syncNow({
+        workspaceId: syncWorkspaceId, connectionId: stripeConnectionId, mode: "backfill", idempotencyKey: "stripe-pagination-full-0001",
+      });
+      expect(full).toMatchObject({ status: "completed", rowsRead: 3 });
+      add(4);
+      add(5);
+      listUrls.length = 0;
+      const incremental = await caller.connectivity.syncNow({
+        workspaceId: syncWorkspaceId, connectionId: stripeConnectionId, mode: "incremental", idempotencyKey: "stripe-pagination-incr-0001",
+      });
+      expect(incremental).toMatchObject({ status: "completed", rowsRead: 2, rowsWritten: 2 });
+      expect(listUrls.filter(u => u.includes("payment_intents"))).toEqual([
+        "/v1/payment_intents?limit=100&ending_before=pi_page_3",
+        "/v1/payment_intents?limit=100&ending_before=pi_page_4",
+      ]);
+      listUrls.length = 0;
+      const nothingNew = await caller.connectivity.syncNow({
+        workspaceId: syncWorkspaceId, connectionId: stripeConnectionId, mode: "incremental", idempotencyKey: "stripe-pagination-incr-0002",
+      });
+      expect(nothingNew).toMatchObject({ status: "completed", rowsRead: 0 });
+      expect(listUrls.filter(u => u.includes("payment_intents"))).toEqual(["/v1/payment_intents?limit=100&ending_before=pi_page_5"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 60_000);
+
   it("normalizes OAuth BIGINT state, rejects replay and expiry, and tracks refresh and revoke request entry", async () => {
     const caller = appRouter.createCaller(context(owner));
     const oauthConnectionId = (
