@@ -944,12 +944,12 @@ try {
 
   const tables = await db.query(`SELECT tablename, rowsecurity FROM pg_tables
     WHERE schemaname = 'public' ORDER BY tablename`);
-  assert.equal(tables.rows.length, 108);
+  assert.equal(tables.rows.length, 110);
   assert.ok(tables.rows.every((table) => table.rowsecurity));
   const forced = await db.query(`SELECT relname FROM pg_class
     WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND NOT relforcerowsecurity`);
   assert.deepEqual(forced.rows, []);
-  results.push("108 tables with RLS enabled and forced");
+  results.push("110 tables with RLS enabled and forced");
 
   console.log(`PostgreSQL verification passed (${results.length} checks)`);
   for (const result of results) console.log(`  ✓ ${result}`);
