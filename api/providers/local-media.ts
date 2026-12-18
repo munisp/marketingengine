@@ -1,14 +1,15 @@
 // MEDIA_BACKEND=local: produce media on our own machines instead of paid providers.
-//   voice        -> Piper text-to-speech (PIPER_URL), synchronous
+//   voice        -> speech in the chosen voice (contracts/voices.ts): Piper (PIPER_URL) or the Nigerian speech
+//                   service (NAIJA_SPEECH_URL), synchronous
 //   image        -> an AI picture from the picture service on ghana (IMAGE_URL, SDXL-Lightning), or a designed title
 //                   card rendered by ffmpeg when the picture service is not configured, synchronous
 //   flyer        -> an AI picture plus a designed panel in the brand's colours: headline, body, button, link, logo
 //   presenter    -> an AI portrait of a person who does not exist, to drive the talking presenter (avatar)
 //   final_render -> a narrated scene-card video: one card per storyboard scene with its on-screen
-//                   text, the visual note and burned-in captions, Piper narration per scene, then an
+//                   text, the visual note and burned-in captions, narration per scene in the chosen voice, then an
 //                   end card with the call to action. Runs in the background (Cloudflare cuts
 //                   requests at 100 s); the run is polled with "Refresh" like any other provider.
-//   avatar       -> a talking presenter: Piper narration + a presenter photo sent to the lip-sync service on
+//   avatar       -> a talking presenter: narration in the chosen voice + a presenter photo sent to the lip-sync service on
 //                   ghana (AVATAR_URL, LatentSync). Background job like final_render.
 // transcription and motion_edit have no local equivalent and stay "blocked".
 import { execFile } from "node:child_process";
@@ -17,6 +18,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
+import { findVoice, type VoiceChoice } from "@contracts/voices";
 import { storageRoot } from "../lib/local-storage";
 import { ProviderConfigurationError, ProviderRequestError } from "./http";
 
@@ -223,9 +225,9 @@ async function cardFilter(dir: string, name: string, card: {
   return filters.join(",");
 }
 
-// ---------- Piper ----------
+// ---------- speech: Piper (American English) and the Nigerian speech service ----------
 
-async function piperSpeech(text: string): Promise<Uint8Array> {
+async function piperSpeech(text: string, voice = process.env.PIPER_VOICE || "en_US-lessac-medium"): Promise<Uint8Array> {
   const base = process.env.PIPER_URL?.trim();
   if (!base) throw new ProviderConfigurationError("Local voice (Piper)", ["PIPER_URL"]);
   let response: Response;
@@ -233,7 +235,7 @@ async function piperSpeech(text: string): Promise<Uint8Array> {
     response = await fetch(`${base.replace(/\/+$/, "")}/speak`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text, voice: process.env.PIPER_VOICE || "en_US-lessac-medium" }),
+      body: JSON.stringify({ text, voice }),
       signal: AbortSignal.timeout(90_000),
     });
   } catch {
@@ -245,8 +247,152 @@ async function piperSpeech(text: string): Promise<Uint8Array> {
   return bytes;
 }
 
-export async function generateLocalSpeech(text: string) {
-  const bytes = await piperSpeech(text);
+/** Splits narration into sentence-sized pieces the Nigerian speech service reads well (it takes up to 1,200 characters). */
+export function speechChunks(text: string, limit = 400): string[] {
+  const sentences = text.replace(/\s+/g, " ").trim().match(/[^.!?…]+[.!?…]+["')\]]*|[^.!?…]+$/g) ?? [];
+  const chunks: string[] = [];
+  let current = "";
+  const push = () => { if (current.trim()) chunks.push(current.trim()); current = ""; };
+  for (const raw of sentences) {
+    const sentence = raw.trim();
+    if (!sentence) continue;
+    if (sentence.length > limit) {
+      push();
+      // a very long sentence: break at commas, then at spaces
+      let rest = sentence;
+      while (rest.length > limit) {
+        const cut = Math.max(rest.lastIndexOf(", ", limit), rest.lastIndexOf(" ", limit));
+        const at = cut > limit / 3 ? cut + 1 : limit;
+        chunks.push(rest.slice(0, at).trim());
+        rest = rest.slice(at).trim();
+      }
+      current = rest;
+      continue;
+    }
+    if ((current + " " + sentence).trim().length > limit) push();
+    current = `${current} ${sentence}`;
+  }
+  push();
+  return chunks;
+}
+
+/** Joins WAV files that share one PCM format into one WAV. */
+export function joinWavs(wavs: Uint8Array[]): Uint8Array {
+  if (wavs.length === 1) return wavs[0]!;
+  const parts = wavs.map(wav => {
+    const view = Buffer.from(wav.buffer, wav.byteOffset, wav.byteLength);
+    if (view.toString("ascii", 0, 4) !== "RIFF" || view.toString("ascii", 8, 12) !== "WAVE") throw new Error("Not a WAV file");
+    let offset = 12;
+    let format: Buffer | null = null;
+    let data: Buffer | null = null;
+    while (offset + 8 <= view.length) {
+      const id = view.toString("ascii", offset, offset + 4);
+      const size = view.readUInt32LE(offset + 4);
+      const body = view.subarray(offset + 8, Math.min(view.length, offset + 8 + size));
+      if (id === "fmt ") format = body;
+      if (id === "data") data = body;
+      offset += 8 + size + (size % 2);
+    }
+    if (!format || !data) throw new Error("WAV file without format or data");
+    return { format, data };
+  });
+  const format = parts[0]!.format;
+  if (parts.some(part => !part.format.equals(format))) throw new Error("The audio pieces have different formats");
+  const dataLength = parts.reduce((sum, part) => sum + part.data.length, 0);
+  const header = Buffer.alloc(12 + 8 + format.length + 8);
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(header.length - 8 + dataLength, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(format.length, 16);
+  format.copy(header, 20);
+  header.write("data", 20 + format.length, "ascii");
+  header.writeUInt32LE(dataLength, 24 + format.length);
+  return new Uint8Array(Buffer.concat([header, ...parts.map(part => part.data)]));
+}
+
+async function naijaSpeech(text: string, voice: VoiceChoice): Promise<Uint8Array> {
+  const base = process.env.NAIJA_SPEECH_URL?.trim();
+  if (!base) throw new ProviderConfigurationError("Nigerian voices", ["NAIJA_SPEECH_URL"]);
+  const chunks = speechChunks(text);
+  if (!chunks.length) throw new ProviderRequestError("Nigerian voices", null, "There is no text to read.");
+  const wavs: Uint8Array[] = [];
+  // The service takes up to 96 pieces per request and reads them together on the GPU.
+  for (let start = 0; start < chunks.length; start += 32) {
+    const items = chunks.slice(start, start + 32).map(piece => ({ text: piece, language: voice.engineLanguage, voice: voice.engineVoice, sample_rate: 24000 }));
+    let response: Response | null = null;
+    for (let attempt = 0; attempt < 2 && !response; attempt++) {
+      try {
+        response = await fetch(`${base.replace(/\/+$/, "")}/tts_batch`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ items }),
+          signal: AbortSignal.timeout(240_000),
+        });
+      } catch {
+        // the service drops idle keep-alive connections; one retry covers that
+        if (attempt === 1) throw new ProviderRequestError("Nigerian voices", null, "The Nigerian voice service could not be reached or timed out.");
+      }
+    }
+    if (!response!.ok) throw new ProviderRequestError("Nigerian voices", response!.status, `The Nigerian voice service returned HTTP ${response!.status}.`);
+    const body = (await response!.json()) as { wavs?: string[] };
+    if (!body.wavs?.length || body.wavs.length !== items.length) throw new ProviderRequestError("Nigerian voices", response!.status, "The Nigerian voice service returned no audio.");
+    for (const wav of body.wavs) wavs.push(new Uint8Array(Buffer.from(wav, "base64")));
+  }
+  return joinWavs(wavs);
+}
+
+/** A consented cloned voice: the reference recording travels with each request (the clone service stores nothing). */
+export type CloneVoice = { engine: "clone"; reference: Uint8Array; language?: string };
+export type VoiceSpec = string | null | undefined | CloneVoice;
+
+async function cloneSpeech(text: string, voice: CloneVoice): Promise<Uint8Array> {
+  const base = process.env.VOICECLONE_URL?.trim();
+  const token = process.env.VOICECLONE_TOKEN?.trim();
+  if (!base || !token) throw new ProviderConfigurationError("Voice cloning", ["VOICECLONE_URL", "VOICECLONE_TOKEN"]);
+  const chunks = speechChunks(text, 300);
+  if (!chunks.length) throw new ProviderRequestError("Voice cloning", null, "There is no text to read.");
+  const reference = Buffer.from(voice.reference).toString("base64");
+  const wavs: Uint8Array[] = [];
+  for (let start = 0; start < chunks.length; start += 16) {
+    let response: Response;
+    try {
+      response = await fetch(`${base.replace(/\/+$/, "")}/v1/speak`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ reference_wav: reference, texts: chunks.slice(start, start + 16), language: voice.language ?? "en" }),
+        // the model loads on first use (about a minute) and reads roughly in real time
+        signal: AbortSignal.timeout(600_000),
+      });
+    } catch {
+      throw new ProviderRequestError("Voice cloning", null, "The voice cloning service could not be reached or timed out.");
+    }
+    if (!response.ok) {
+      const detail = await response.text().catch(() => "");
+      throw new ProviderRequestError("Voice cloning", response.status, `The voice cloning service returned HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}.`);
+    }
+    const body = (await response.json()) as { wav?: string };
+    if (!body.wav) throw new ProviderRequestError("Voice cloning", response.status, "The voice cloning service returned no audio.");
+    wavs.push(new Uint8Array(Buffer.from(body.wav, "base64")));
+  }
+  return joinWavs(wavs);
+}
+
+/** Speech in the chosen voice. The text must already be in the voice's language. */
+export async function speak(text: string, voice?: VoiceSpec): Promise<Uint8Array> {
+  if (voice && typeof voice === "object") return cloneSpeech(text, voice);
+  const choice = findVoice(voice);
+  return choice.engine === "naija" ? naijaSpeech(text, choice) : piperSpeech(text, choice.engineVoice);
+}
+
+/** Environment a voice needs, for a clear error before a background job starts. */
+export function voiceConfigMissing(voice?: VoiceSpec): string[] {
+  const names = voice && typeof voice === "object" ? ["VOICECLONE_URL", "VOICECLONE_TOKEN"] : [findVoice(voice).engine === "naija" ? "NAIJA_SPEECH_URL" : "PIPER_URL"];
+  return names.filter(name => !process.env[name]?.trim());
+}
+
+export async function generateLocalSpeech(text: string, voiceId?: VoiceSpec) {
+  const bytes = await speak(text, voiceId);
   return { bytes, contentType: "audio/wav", extension: "wav" };
 }
 
@@ -408,9 +554,36 @@ export async function generateFlyer(input: FlyerInput) {
 
 /** A portrait of a person who does not exist, framed the way the lip-sync model needs: one face, looking at the camera. */
 export async function generatePresenterPhoto(description: string, seed = 0) {
-  const prompt = `head and shoulders portrait photo of ${description.trim()}, looking straight at the camera, mouth closed, ` +
-    "face fully visible and centred, plain softly lit background, even studio light";
-  return { bytes: await aiPicture(prompt, 768, 1024, seed), contentType: "image/png" };
+  // Framing words first and a near-square frame: tall frames and late framing words gave half- and full-body shots,
+  // where the face is too small for lip-sync (2026-12-08).
+  const prompt = `close-up headshot, face and shoulders only, cropped at the chest, of ${description.trim()}, looking straight at the camera, ` +
+    "mouth closed, face large, fully visible and centred, plain softly lit background, even studio light";
+  return { bytes: await aiPicture(prompt, 768, 896, seed), contentType: "image/png" };
+}
+
+// ---------- new looks of a consented face ----------
+
+/** The same person in a new outfit or setting, edited from their own photo (Qwen-Image-Edit on ghana, LOOKS_URL). */
+export async function generateLooks(photo: Uint8Array, look: string, count: number, seed: number): Promise<Uint8Array[]> {
+  const base = process.env.LOOKS_URL?.trim();
+  const token = process.env.LOOKS_TOKEN?.trim();
+  if (!base || !token) throw new ProviderConfigurationError("New looks", ["LOOKS_URL", "LOOKS_TOKEN"]);
+  let response: Response;
+  try {
+    response = await fetch(`${base.replace(/\/+$/, "")}/v1/look`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ image: Buffer.from(photo).toString("base64"), look, count, seed, width: 640, height: 832 }),
+      // the model loads on first use (a minute or two), then each look takes tens of seconds
+      signal: AbortSignal.timeout(900_000),
+    });
+  } catch {
+    throw new ProviderRequestError("New looks", null, "The looks service could not be reached or timed out.");
+  }
+  if (!response.ok) throw new ProviderRequestError("New looks", response.status, `The looks service returned HTTP ${response.status}.`);
+  const body = (await response.json()) as { images?: string[] };
+  if (!body.images?.length) throw new ProviderRequestError("New looks", response.status, "The looks service returned no pictures.");
+  return body.images.map(image => new Uint8Array(Buffer.from(image, "base64")));
 }
 
 // ---------- final render (background job) ----------
@@ -439,14 +612,14 @@ async function removeStaleJobs() {
   }
 }
 
-async function renderScene(dir: string, index: number, total: number, scene: Scene, spec: Spec) {
+async function renderScene(dir: string, index: number, total: number, scene: Scene, spec: Spec, voiceId?: VoiceSpec) {
   const { width, height, frameRate } = spec.metadata;
   const name = `scene-${String(index + 1).padStart(2, "0")}`;
   const audio = path.join(dir, `${name}.wav`);
   const narration = scene.narration.trim();
   let seconds = Math.max(1.5, scene.durationSeconds);
   if (narration) {
-    await writeFile(audio, await piperSpeech(narration));
+    await writeFile(audio, await speak(narration, voiceId));
     seconds = Math.max(seconds, (await audioSeconds(audio)) + 0.6);
   }
   // With the picture service, each scene shows an AI picture of its visual, dimmed so the text stays readable;
@@ -497,13 +670,13 @@ async function renderEndCard(dir: string, storyboard: Storyboard, spec: Spec) {
   return out;
 }
 
-async function renderJob(id: string, dir: string, storyboard: Storyboard, spec: Spec) {
+async function renderJob(id: string, dir: string, storyboard: Storyboard, spec: Spec, voiceId?: VoiceSpec) {
   try {
     const scenes = [...storyboard.scenes].sort((a, b) => a.number - b.number);
     const parts: string[] = [];
     for (const [index, scene] of scenes.entries()) {
       await writeStatus(dir, { status: "running", progress: `Rendering scene ${index + 1} of ${scenes.length}` });
-      parts.push(await renderScene(dir, index, scenes.length, scene, spec));
+      parts.push(await renderScene(dir, index, scenes.length, scene, spec, voiceId));
     }
     if (storyboard.callToAction?.trim()) parts.push(await renderEndCard(dir, storyboard, spec));
     await writeStatus(dir, { status: "running", progress: "Joining scenes" });
@@ -519,19 +692,22 @@ async function renderJob(id: string, dir: string, storyboard: Storyboard, spec: 
 }
 
 /** Starts a render in this process and returns at once; poll with refreshLocalRun. */
-export async function startLocalFinalRender(storyboard: Storyboard, spec: Spec) {
-  if (!process.env.PIPER_URL?.trim()) throw new ProviderConfigurationError("Local voice (Piper)", ["PIPER_URL"]);
+export async function startLocalFinalRender(storyboard: Storyboard, spec: Spec, voiceId?: VoiceSpec) {
+  const missing = voiceConfigMissing(voiceId);
+  if (missing.length) throw new ProviderConfigurationError("Local voice", missing);
   await removeStaleJobs();
   const id = `render-${randomUUID()}`;
   const dir = path.join(renderRoot(), id);
   await mkdir(dir, { recursive: true });
   await writeStatus(dir, { status: "running", progress: "Queued" });
   startBeat(id, dir);
-  void renderJob(id, dir, storyboard, spec);
+  void renderJob(id, dir, storyboard, spec, voiceId);
   return { externalRunId: id };
 }
 
 // ---------- avatar (background job) ----------
+
+type AvatarInput = { text: string; image: Uint8Array; aspectRatio: string; voiceId?: VoiceSpec };
 
 const AVATAR_SIZE: Record<string, [number, number]> = {
   "9:16": [720, 1280],
@@ -558,10 +734,10 @@ function postForBytes(url: URL, token: string, body: string, timeoutMs: number):
   });
 }
 
-async function avatarJob(id: string, dir: string, input: { text: string; image: Uint8Array; aspectRatio: string }) {
+async function avatarJob(id: string, dir: string, input: AvatarInput) {
   try {
     await writeStatus(dir, { status: "running", progress: "Recording the narration" });
-    const audio = await piperSpeech(input.text);
+    const audio = await speak(input.text, input.voiceId);
     await writeStatus(dir, { status: "running", progress: "Lip-syncing the presenter on the GPU (a few minutes)" });
     const [width, height] = AVATAR_SIZE[input.aspectRatio] ?? AVATAR_SIZE["9:16"];
     const result = await postForBytes(
@@ -589,8 +765,8 @@ async function avatarJob(id: string, dir: string, input: { text: string; image: 
 }
 
 /** Starts a talking-presenter clip in this process and returns at once; poll with refreshLocalRun. */
-export async function startLocalAvatar(input: { text: string; image: Uint8Array; aspectRatio: string }) {
-  const missing = ["PIPER_URL", "AVATAR_URL", "AVATAR_TOKEN"].filter(name => !process.env[name]?.trim());
+export async function startLocalAvatar(input: AvatarInput) {
+  const missing = [...voiceConfigMissing(input.voiceId), ...["AVATAR_URL", "AVATAR_TOKEN"].filter(name => !process.env[name]?.trim())];
   if (missing.length) throw new ProviderConfigurationError("Local avatar", missing);
   await removeStaleJobs();
   const id = `avatar-${randomUUID()}`;

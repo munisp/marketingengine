@@ -9,6 +9,7 @@ import { storageRouter } from "./storage-router";
 import { tokenRouter } from "./token-router";
 import { seoRouter } from "./seo-router";
 import { videoRouter } from "./video-router";
+import { likenessRouter } from "./likeness-router";
 import { growthRouter } from "./growth-router";
 import { decisionRouter } from "./decision-router";
 import { launchpadRouter } from "./launchpad-router";
@@ -16,6 +17,7 @@ import { revenueRouter } from "./revenue-router";
 import { advancedSeoRouter } from "./advanced-seo-router";
 import { connectivityRouter } from "./connectivity-router";
 import { acquisitionRouter } from "./acquisition-router";
+import { conciergeLinkRouter } from "./concierge-link";
 import { revenueClosureRouter } from "./revenue-closure-router";
 import { messagingRouter } from "./messaging-router";
 import { socialRouter } from "./social-router";
@@ -39,6 +41,7 @@ export const appRouter = createRouter({
   token: tokenRouter,
   seo: seoRouter,
   video: videoRouter,
+  likeness: likenessRouter,
   growth: growthRouter,
   decision: decisionRouter,
   launchpad: launchpadRouter,
@@ -46,6 +49,7 @@ export const appRouter = createRouter({
   seoAdvanced: advancedSeoRouter,
   connectivity: connectivityRouter,
   acquisition: acquisitionRouter,
+  conciergeLink: conciergeLinkRouter,
   revenueClosure: revenueClosureRouter,
   messaging: messagingRouter,
   social: socialRouter,
