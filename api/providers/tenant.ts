@@ -10,6 +10,7 @@ import { openSecret, type TenantSecret } from "../credential-vault";
 import { getDb } from "../queries/connection";
 import { providerEnv, requestProviderForm, requestProviderJson } from "./http";
 import { listPostizIntegrations } from "./postiz";
+import { stripeApiBase } from "./stripe-endpoint";
 
 export const directCredentialProviders = [
   "stripe",
@@ -115,7 +116,7 @@ export async function testTenantConnection(
     }>({
       provider: "stripe",
       onExternalCall,
-      url: "https://api.stripe.com/v1/account",
+      url: `${stripeApiBase()}/v1/account`,
       headers: { authorization: `Bearer ${apiKey(secret)}` },
     });
     return {

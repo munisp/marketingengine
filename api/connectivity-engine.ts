@@ -22,6 +22,7 @@ import { requireTenantSecret } from "./providers/tenant";
 import { getDb } from "./queries/connection";
 import { generatePerformanceReport, ReportConfigurationError, type ReportStorage } from "./reporting-engine";
 import { executeIntelligenceObservation } from "./intelligence-jobs";
+import { stripeApiBase } from "./providers/stripe-endpoint";
 
 const MAX_SYNC_PAGES = 5;
 
@@ -580,7 +581,7 @@ export async function synchronizeConnection(input: {
           StripeList<StripeIntent & StripeBalance & StripeCharge>
         >({
           provider: "stripe",
-          url: `https://api.stripe.com/v1/${resource.path}?${query}`,
+          url: `${stripeApiBase()}/v1/${resource.path}?${query}`,
           headers: { authorization: `Bearer ${secret.apiKey}` },
           maxBytes: 5_000_000,
         });
