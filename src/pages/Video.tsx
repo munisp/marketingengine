@@ -42,7 +42,8 @@ const SOURCE_REQUIRED = LOCAL_MEDIA
 /** Older storyboards (and reused runs) carry the AI run's token usage, which is not something to edit. */
 function withoutUsage(value: unknown): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
-  const { usage: _usage, ...rest } = value as Record<string, unknown>;
+  const rest = { ...(value as Record<string, unknown>) };
+  delete rest.usage;
   return rest;
 }
 

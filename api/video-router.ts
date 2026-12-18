@@ -47,7 +47,8 @@ import { cleanAiText } from "./lib/clean-ai-text";
 
 /** Storyboards saved before 2026-12-08 carried the AI run's token usage; it is not part of the storyboard. */
 function withoutRunMetadata(storyboard: Record<string, unknown>): Record<string, unknown> {
-  const { usage: _usage, ...rest } = storyboard;
+  const rest = { ...storyboard };
+  delete rest.usage;
   return rest;
 }
 
