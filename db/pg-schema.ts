@@ -2368,6 +2368,15 @@ export const crmLeads = pgTable(
     nextFollowUpAt: timestamp("next_follow_up_at", { withTimezone: true }),
     lostReason: text("lost_reason").notNull().default(""),
     submissionHash: varchar("submission_hash", { length: 64 }).notNull(),
+    // Concierge Engine hand-off (migration 0033).
+    conciergeStatus: varchar("concierge_status", { length: 12 })
+      .$type<"not_sent" | "sent" | "failed">()
+      .notNull()
+      .default("not_sent"),
+    conciergeLeadId: varchar("concierge_lead_id", { length: 80 }),
+    conciergeError: varchar("concierge_error", { length: 300 }),
+    conciergeAttempts: integer("concierge_attempts").notNull().default(0),
+    conciergeSentAt: timestamp("concierge_sent_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -2388,6 +2397,19 @@ export const crmLeads = pgTable(
     ),
   ]
 );
+
+/** One Concierge Engine API key per workspace, sealed (migration 0033). */
+export const conciergeLinks = pgTable("concierge_links", {
+  id: id(),
+  workspaceId: tenantId(),
+  apiKeyCiphertext: text("api_key_ciphertext").notNull(),
+  keyVersion: integer("key_version").notNull(),
+  keyHint: varchar("key_hint", { length: 16 }).notNull(),
+  active: boolean("active").notNull().default(true),
+  createdBy: bigint("created_by", { mode: "number" }).notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, table => [uniqueIndex("concierge_links_workspace_id_key").on(table.workspaceId)]);
 
 export const crmActivities = pgTable(
   "crm_activities",
@@ -3602,3 +3624,31 @@ export type CreativeBatch = typeof creativeBatches.$inferSelect;
 export type PluginInstallation = typeof pluginInstallations.$inferSelect;
 export type RuntimeDeployment = typeof runtimeDeployments.$inferSelect;
 export type ManagedResource = typeof managedResources.$inferSelect;
+
+/** Cloned voices and real people's faces, with the consent record (migration 0032). */
+export const likenesses = pgTable(
+  "likenesses",
+  {
+    id: id(),
+    workspaceId: tenantId(),
+    kind: varchar("kind", { length: 10 }).$type<"voice" | "face">().notNull(),
+    name: varchar("name", { length: 120 }).notNull(),
+    personName: varchar("person_name", { length: 160 }).notNull(),
+    relationship: varchar("relationship", { length: 20 }).$type<"self" | "permission">().notNull(),
+    consentNote: text("consent_note").notNull(),
+    storageKey: varchar("storage_key", { length: 512 }),
+    contentType: varchar("content_type", { length: 160 }),
+    status: varchar("status", { length: 20 }).$type<"pending" | "approved" | "withdrawn">().notNull().default("pending"),
+    createdBy: userId("created_by"),
+    approvedBy: optionalUserId("approved_by"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    withdrawnBy: optionalUserId("withdrawn_by"),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  table => [
+    uniqueIndex("likenesses_workspace_id_id_key").on(table.workspaceId, table.id),
+    index("likeness_workspace").on(table.workspaceId, table.kind, table.status, table.createdAt),
+  ],
+);

@@ -35,6 +35,7 @@ import {
   generateLocalImage,
   generateLocalSpeech,
   generatePresenterPhoto,
+  generateLooks,
   localMediaEnabled,
   refreshLocalRun,
   startLocalAvatar,
@@ -42,8 +43,60 @@ import {
   takeLocalRenderOutput,
 } from "./providers/local-media";
 import { mustBeSomeoneElse } from "./lib/super-admin";
+import { approvedLikeness, likenessPrefix } from "./likeness-router";
+import type { CloneVoice } from "./providers/local-media";
 import { mediaFailure } from "./creative-router";
 import { cleanAiText } from "./lib/clean-ai-text";
+import { findVoice, narrationLanguageNames, voiceChoices, voiceSampleText, type NarrationLanguage } from "@contracts/voices";
+
+/**
+ * "New looks" jobs: in this process only (one web replica), because a batch takes longer than Cloudflare's 100 s.
+ * A restart loses running jobs; the page then says so and the person starts again.
+ */
+type LookJob = { workspaceId: number; status: "running" | "completed" | "failed"; keys: string[]; error?: string; startedAt: number };
+const lookJobs = new Map<string, LookJob>();
+function pruneLookJobs() {
+  for (const [id, job] of lookJobs) if (Date.now() - job.startedAt > 6 * 3600_000) lookJobs.delete(id);
+}
+
+const voiceIds = new Set(voiceChoices.map(voice => voice.id));
+/** A catalogue voice id, or "clone:<likeness id>" for an approved cloned voice of this workspace. */
+const voiceIdInput = z.string().max(40).refine(value => voiceIds.has(value) || /^clone:\d{1,12}$/.test(value), "Unknown voice");
+
+/** The catalogue voice, or the consented recording of a cloned voice (approved, same workspace). */
+async function resolveVoice(workspaceId: number, voiceId: string | undefined) {
+  const match = voiceId?.match(/^clone:(\d+)$/);
+  if (!match) return { choice: findVoice(voiceId), spec: findVoice(voiceId).id as string | CloneVoice, label: findVoice(voiceId).label, language: findVoice(voiceId).language as NarrationLanguage, cloneId: null as number | null };
+  const likeness = await approvedLikeness(workspaceId, Number(match[1]), "voice");
+  const reference = await storage.readFile({ fileKey: likeness.storageKey });
+  const clone: CloneVoice = { engine: "clone", reference, language: "en" };
+  return { choice: null, spec: clone as string | CloneVoice, label: `${likeness.name} (cloned voice of ${likeness.personName})`, language: "en" as NarrationLanguage, cloneId: likeness.id };
+}
+
+const translationStyle: Record<Exclude<NarrationLanguage, "en">, string> = {
+  pcm: "natural Nigerian Pidgin as people speak it in Lagos (for example \"Una fit order for inside the chat\"), not broken English",
+  yo: "natural spoken Yorùbá with correct tone marks",
+  ig: "natural spoken Igbo with correct diacritics",
+  ha: "natural spoken Hausa",
+};
+
+/**
+ * Translates narration for a voice that speaks another language. Brand and product names, web addresses and prices stay
+ * as they are; numbers are written as they are said. Returns the pieces in the same order.
+ */
+async function translateNarration(pieces: string[], language: NarrationLanguage): Promise<string[]> {
+  if (language === "en" || !pieces.some(piece => piece.trim())) return pieces;
+  const { defaultModelId } = await listModels();
+  const result = await generateObject({
+    model: kimiGw(defaultModelId),
+    schema: z.object({ translations: z.array(z.string()).length(pieces.length) }),
+    system:
+      `You translate short video narration into ${translationStyle[language]}. Keep the meaning, tone and length close to the original so it fits the same scene. ` +
+      "Keep brand names, product names, web addresses and prices exactly as written. Write numbers the way they are spoken. Output only the translations, one per input, in the same order; an empty input stays empty.",
+    prompt: JSON.stringify(pieces),
+  });
+  return cleanAiText(result.object).translations.map((text, index) => (pieces[index]!.trim() ? text.trim() : ""));
+}
 
 /** Storyboards saved before 2026-12-08 carried the AI run's token usage; it is not part of the storyboard. */
 function withoutRunMetadata(storyboard: Record<string, unknown>): Record<string, unknown> {
@@ -491,12 +544,89 @@ export const videoRouter = createRouter({
       return { ok: true, status: input.decision };
     }),
 
+  /** A few seconds of the chosen voice, so people can listen before choosing. Nothing is saved. */
+  voiceSample: authedQuery
+    .input(workspaceInput.extend({ voiceId: voiceIdInput }))
+    .mutation(async ({ ctx, input }) => {
+      await assertWorkspaceWrite(ctx, input.workspaceId);
+      if (!localMediaEnabled())
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Voice samples are made on our own servers; this site uses external media providers." });
+      const voice = await resolveVoice(input.workspaceId, input.voiceId);
+      try {
+        const audio = await generateLocalSpeech(voiceSampleText[voice.language], voice.spec);
+        return { voiceId: input.voiceId, dataUrl: `data:audio/wav;base64,${Buffer.from(audio.bytes).toString("base64")}` };
+      } catch (error) {
+        if (error instanceof ProviderConfigurationError)
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "This voice is not switched on for this site yet." });
+        throw new TRPCError({ code: "BAD_GATEWAY", message: "The voice service did not answer. Try again in a moment." });
+      }
+    }),
+
+  /** Starts making new looks of an approved real face; poll with lookJob. Saved with the face's consent record. */
+  makeLooks: authedQuery
+    .input(workspaceInput.extend({
+      faceLikenessId: z.number().int().positive(),
+      look: z.string().trim().min(3).max(600),
+      count: z.number().int().min(1).max(4).default(4),
+    }))
+    .mutation(async ({ ctx, input }) => {
+      await assertWorkspaceWrite(ctx, input.workspaceId);
+      if (!localMediaEnabled())
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "New looks are made on our own servers; this site uses external media providers." });
+      if (!process.env.LOOKS_URL?.trim() || !process.env.LOOKS_TOKEN?.trim())
+        throw new TRPCError({ code: "PRECONDITION_FAILED", message: "New looks are not switched on for this site yet." });
+      const face = await approvedLikeness(input.workspaceId, input.faceLikenessId, "face");
+      const photo = await storage.readFile({ fileKey: face.storageKey });
+      pruneLookJobs();
+      const jobId = crypto.randomUUID();
+      const job: LookJob = { workspaceId: input.workspaceId, status: "running", keys: [], startedAt: Date.now() };
+      lookJobs.set(jobId, job);
+      const userId = ctx.user.id;
+      void (async () => {
+        try {
+          const images = await generateLooks(photo, input.look, input.count, Math.floor(Math.random() * 1_000_000));
+          // still approved? (it may have been withdrawn while the looks were being made)
+          await approvedLikeness(input.workspaceId, face.id, "face");
+          for (const bytes of images) {
+            const saved = await storage.uploadFile({
+              fileContent: bytes,
+              fileName: `${likenessPrefix(input.workspaceId, face.id)}look-${crypto.randomUUID()}.png`,
+              contentType: "image/png",
+            });
+            await getDb().insert(storedFiles).values({
+              workspaceId: input.workspaceId, ownerId: userId, key: saved.key,
+              fileName: `look-${face.name.replace(/[^A-Za-z0-9-]+/g, "-").slice(0, 60)}.png`, size: saved.size, contentType: saved.contentType,
+            });
+            job.keys.push(saved.key);
+          }
+          job.status = "completed";
+          await recordAudit({ workspaceId: input.workspaceId, actorId: userId, action: "likeness.looks_made", entityType: "likeness", entityId: face.id, metadata: { look: input.look, count: images.length } });
+        } catch (error) {
+          job.status = "failed";
+          job.error = error instanceof TRPCError ? error.message : error instanceof Error ? error.message : "The looks could not be made";
+        }
+      })();
+      return { jobId };
+    }),
+
+  lookJob: authedQuery
+    .input(workspaceInput.extend({ jobId: z.string().uuid() }))
+    .query(async ({ ctx, input }) => {
+      await assertWorkspaceRead(ctx, input.workspaceId);
+      const job = lookJobs.get(input.jobId);
+      if (!job || job.workspaceId !== input.workspaceId)
+        return { status: "lost" as const, keys: [] as string[], error: "This job is no longer known (the app restarted). Start again." };
+      return { status: job.status, keys: job.keys, error: job.error };
+    }),
+
   makePresenter: authedQuery
     .input(
       workspaceInput.extend({
         projectId: z.number().int().positive(),
         description: z.string().trim().min(5).max(500),
         seed: z.number().int().min(0).max(2_147_483_647).optional(),
+        /** versions to make, each from its own seed, so the person can pick one */
+        count: z.number().int().min(1).max(4).default(1),
       })
     )
     .mutation(async ({ ctx, input }) => {
@@ -504,29 +634,37 @@ export const videoRouter = createRouter({
       const project = await findProject(input.workspaceId, input.projectId);
       if (!localMediaEnabled())
         throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Presenter photos are made on our own servers; this site uses external media providers." });
-      let photo: { bytes: Uint8Array; contentType: string };
-      try {
-        photo = await generatePresenterPhoto(input.description, input.seed ?? 0);
-      } catch (error) {
-        mediaFailure(error);
+      const firstSeed = input.seed ?? Math.floor(Math.random() * 1_000_000);
+      const photos: { key: string; size: number; seed: number }[] = [];
+      for (let index = 0; index < input.count; index++) {
+        const seed = firstSeed + index;
+        let photo: { bytes: Uint8Array; contentType: string };
+        try {
+          photo = await generatePresenterPhoto(input.description, seed);
+        } catch (error) {
+          if (photos.length) break; // keep the versions already made
+          mediaFailure(error);
+        }
+        const saved = await persistMedia({
+          workspaceId: input.workspaceId,
+          userId: ctx.user.id,
+          projectId: project.id,
+          stage: "presenter",
+          bytes: photo.bytes,
+          contentType: photo.contentType,
+        });
+        photos.push({ key: saved.key, size: saved.size, seed });
       }
-      const saved = await persistMedia({
-        workspaceId: input.workspaceId,
-        userId: ctx.user.id,
-        projectId: project.id,
-        stage: "presenter",
-        bytes: photo.bytes,
-        contentType: photo.contentType,
-      });
       await recordAudit({
         workspaceId: input.workspaceId,
         actorId: ctx.user.id,
         action: "video.presenter_made",
         entityType: "video_project",
         entityId: project.id,
-        metadata: { synthetic: true, description: input.description },
+        metadata: { synthetic: true, description: input.description, versions: photos.length },
       });
-      return { key: saved.key, size: saved.size };
+      // key/size: the first version, as before
+      return { key: photos[0]!.key, size: photos[0]!.size, photos };
     }),
 
   startRun: authedQuery
@@ -544,6 +682,12 @@ export const videoRouter = createRouter({
         prompt: z.string().trim().min(2).max(12_000).optional(),
         renderSpec: z.record(z.string(), z.unknown()).optional(),
         sourceStorageKey: z.string().min(1).max(512).optional(),
+        /** narration voice (contracts/voices.ts) or "clone:<id>"; local media only */
+        voiceId: voiceIdInput.optional(),
+        /** an approved real person's face (likeness) as the presenter, instead of a workspace file */
+        faceLikenessId: z.number().int().positive().optional(),
+        /** false when the text is already written in the voice's language */
+        translate: z.boolean().default(true),
         idempotencyKey: z.string().uuid(),
       })
     )
@@ -561,18 +705,56 @@ export const videoRouter = createRouter({
             "Independent storyboard approval and rights clearance are required before a billable provider run",
         });
       }
-      const final =
+      let final =
         input.stage === "final_render"
           ? validatedFinalRenderSpec(project, input.renderSpec)
           : null;
       const local =
         localMediaEnabled() &&
         ["voice", "image", "avatar", "final_render"].includes(input.stage);
+      const speaksStage = localMediaEnabled() && ["voice", "avatar", "final_render"].includes(input.stage);
+      const resolved = speaksStage ? await resolveVoice(input.workspaceId, input.voiceId) : null;
+      const voice = { id: input.voiceId ?? findVoice(undefined).id, language: resolved?.language ?? ("en" as NarrationLanguage), engine: resolved?.cloneId ? "clone" : findVoice(input.voiceId).engine, label: resolved?.label ?? findVoice(input.voiceId).label };
+      const face = input.stage === "avatar" && input.faceLikenessId ? await approvedLikeness(input.workspaceId, input.faceLikenessId, "face") : null;
+      const speaks = local && ["voice", "avatar", "final_render"].includes(input.stage);
+      // Narration for a voice in another language: translate it before anything is recorded, so the run keeps the
+      // words that were actually spoken.
+      const storyboardNarration =
+        storyboardSchema
+          .safeParse(project.storyboard)
+          .data?.scenes.map(scene => scene.narration.trim())
+          .filter(Boolean)
+          .join(" ") || project.sourceContent.slice(0, 2000);
+      let spokenText: string | undefined;
+      let translatedFrom: string | undefined;
+      if (speaks && input.stage !== "final_render") {
+        spokenText = input.prompt ?? (input.stage === "voice" ? project.sourceContent.slice(0, 5000) : storyboardNarration);
+        if (voice.engine === "naija" && spokenText.length > 4000)
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Nigerian voices read up to about 4,000 characters at a time. Shorten the text or split it into two clips." });
+        if (input.translate && voice.language !== "en") {
+          translatedFrom = spokenText;
+          try {
+            [spokenText] = await translateNarration([spokenText], voice.language);
+          } catch (error) {
+            throw publicAiError(error);
+          }
+        }
+      }
+      if (speaks && final && input.translate && voice.language !== "en") {
+        const scenes = final.storyboard.scenes;
+        let translated: string[];
+        try {
+          translated = await translateNarration(scenes.map(scene => scene.narration), voice.language);
+        } catch (error) {
+          throw publicAiError(error);
+        }
+        final = { ...final, storyboard: { ...final.storyboard, scenes: scenes.map((scene, index) => ({ ...scene, narration: translated[index] ?? scene.narration })) } };
+      }
       // Local final renders are built from the storyboard itself, so no source asset is needed.
       const needsSource = local
         ? ["avatar"]
         : ["transcription", "motion_edit", "final_render"];
-      if (needsSource.includes(input.stage) && !input.sourceStorageKey)
+      if (needsSource.includes(input.stage) && !input.sourceStorageKey && !face)
         throw new TRPCError({
           code: "BAD_REQUEST",
           message: "Select a workspace-owned source asset for this stage",
@@ -601,6 +783,15 @@ export const videoRouter = createRouter({
         sourceStorageKey: input.sourceStorageKey,
         aspectRatio: project.aspectRatio,
         ...(final ? { renderSpec: final.specification } : {}),
+        ...(speaks
+          ? {
+              voice: { id: voice.id, label: voice.label, language: narrationLanguageNames[voice.language], ...(resolved?.cloneId ? { clonedVoiceLikenessId: resolved.cloneId } : {}) },
+              ...(face ? { faceLikenessId: face.id, facePersonName: face.personName } : {}),
+              ...(spokenText !== undefined ? { spokenText } : {}),
+              ...(translatedFrom !== undefined ? { translatedFrom } : {}),
+              ...(final && input.translate && voice.language !== "en" ? { translatedNarration: final.storyboard.scenes.map(scene => scene.narration) } : {}),
+            }
+          : {}),
       };
       const [{ id: runId }] = await db
         .insert(videoProductionRuns)
@@ -625,7 +816,7 @@ export const videoRouter = createRouter({
           input.stage === "voice" ||
           (local && input.stage === "image")
         ) {
-          const text = input.prompt ?? project.sourceContent.slice(0, 5000);
+          const text = spokenText ?? input.prompt ?? project.sourceContent.slice(0, 5000);
           const audio =
             input.stage === "image"
               ? await generateLocalImage(
@@ -636,7 +827,7 @@ export const videoRouter = createRouter({
                   project.title
                 )
               : local
-                ? await generateLocalSpeech(text)
+                ? await generateLocalSpeech(text, resolved?.spec)
                 : await generateElevenLabsSpeech(text);
           const saved = await persistMedia({
             workspaceId: input.workspaceId,
@@ -662,19 +853,15 @@ export const videoRouter = createRouter({
             })
             .where(eq(videoProductionRuns.id, runId));
         } else {
-          const narration =
-            storyboardSchema
-              .safeParse(project.storyboard)
-              .data?.scenes.map(scene => scene.narration.trim())
-              .filter(Boolean)
-              .join(" ") || project.sourceContent.slice(0, 2000);
+          const narration = storyboardNarration;
           const submitted =
             local && input.stage === "final_render"
-              ? await startLocalFinalRender(final!.storyboard, final!.specification)
+              ? await startLocalFinalRender(final!.storyboard, final!.specification, resolved?.spec)
               : local && input.stage === "avatar"
                 ? await startLocalAvatar({
-                    text: input.prompt ?? narration,
-                    image: await storage.readFile({ fileKey: input.sourceStorageKey! }),
+                    voiceId: resolved?.spec,
+                    text: spokenText ?? input.prompt ?? narration,
+                    image: await storage.readFile({ fileKey: face ? face.storageKey : input.sourceStorageKey! }),
                     aspectRatio: project.aspectRatio,
                   })
               : input.stage === "transcription"

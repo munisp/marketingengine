@@ -26,6 +26,7 @@ const Platform = lazy(() => import("@/pages/Platform"));
 const Acquisition = lazy(() => import("@/pages/Acquisition"));
 const Settings = lazy(() => import("@/pages/Settings"));
 const Embed = lazy(() => import("@/pages/Embed"));
+const Enquire = lazy(() => import("@/pages/Enquire"));
 const Login = lazy(() => import("@/pages/Login"));
 const NotFound = lazy(() => import("@/pages/NotFound"));
 const Landing = lazy(() => import("@/pages/Landing"));
@@ -67,6 +68,7 @@ export default function App() {
           <Route path="settings" element={<Settings />} />
         </Route>
         <Route path="embed/:token" element={<Embed />} />
+        <Route path="enquire" element={<Enquire />} />
         <Route path="login" element={<Login />} />
         <Route path="*" element={<NotFound />} />
       </Routes>

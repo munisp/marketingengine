@@ -21,6 +21,7 @@ import {
   StatusBadge,
 } from "@/components/product/ui";
 import { dateLabel } from "@/lib/format";
+import { ConciergeLeadStatus, ConciergeLinkPanel } from "@/components/product/concierge-link-panel";
 
 type Stage = "new" | "contacted" | "qualified" | "appointment" | "won" | "lost";
 
@@ -531,6 +532,7 @@ export default function Acquisition() {
               </div>
             )}
           </Panel>
+          <ConciergeLinkPanel />
           <div className="seo-two-column">
             <Panel>
               <div className="panel-heading">
@@ -572,6 +574,7 @@ export default function Acquisition() {
                           ? ` · Enquiry #${lead.revenueEnquiryId}`
                           : ""}
                       </small>
+                      <ConciergeLeadStatus lead={lead} />
                     </button>
                   ))}
                 </div>
@@ -587,6 +590,7 @@ export default function Acquisition() {
               {selectedLead ? (
                 <div className="advanced-seo-stack">
                   <p>{selectedLead.message || "No customer note supplied."}</p>
+                  <ConciergeLeadStatus lead={selectedLead} withAction />
                   <div className="evidence-meta">
                     <span>Consent: {selectedLead.consentBasis}</span>
                     <span>

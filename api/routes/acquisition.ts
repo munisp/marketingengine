@@ -5,6 +5,7 @@ import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { crmLeads, touchpoints } from "@db/pg-schema";
 import { getDb, withSystemTransaction, withTenantTransaction } from "../queries/connection";
+import { sendLeadToConcierge } from "../concierge-link";
 
 export const acquisitionRoutes = new Hono();
 const limit = bodyLimit({ maxSize: 32 * 1024, onError: (c) => c.body(null, 413) });
@@ -127,5 +128,8 @@ acquisitionRoutes.post("/forms/submit", limit, async (c) => {
     const [lead] = await db.insert(crmLeads).values({ workspaceId: claim.workspace_id, leadFormId: claim.lead_form_id, marketProfileId: claim.market_profile_id, campaignId: touchpoint?.campaignId ?? null, touchpointId: touchpoint?.id ?? null, leadReference, customerName: input.customerName, email: input.email?.toLowerCase() || null, phoneE164: input.phoneE164 || null, contactHash, message: input.message, sourceChannel, consentBasis: "explicit_consent", consentNote: `Privacy notice accepted through public form at ${new Date().toISOString()} from ${allowedOrigin}`, responseSlaDueAt: new Date(Date.now() + claim.response_sla_minutes * 60_000), submissionHash }).returning({ id: crmLeads.id, leadReference: crmLeads.leadReference });
     return lead;
   });
+  // The lead is committed. If the workspace sends leads to Concierge, do that now without making the visitor wait;
+  // the outcome is recorded on the lead (and can be retried from the Leads page).
+  void sendLeadToConcierge(claim.workspace_id, result.id);
   return c.json({ status: "persisted", leadReference: result.leadReference }, 201);
 });
