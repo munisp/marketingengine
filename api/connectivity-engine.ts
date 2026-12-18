@@ -107,6 +107,8 @@ function normalizeStripeIntent(row: StripeIntent) {
         : 0,
       currency: row.currency.toUpperCase(),
       livemode: row.livemode === true,
+      // The NewWave Integration Hub marks its objects simulation: true (never real money).
+      simulated: (row as { simulation?: unknown }).simulation === true,
       metadata: stripeMetadata(row.metadata),
     } satisfies Record<string, unknown>,
     sourceCreatedAt: new Date(Number(row.created) * 1000),
@@ -140,6 +142,8 @@ function normalizeStripeCharge(row: StripeCharge) {
       amountCaptured: row.amount_captured,
       currency: row.currency.toUpperCase(),
       livemode: row.livemode === true,
+      // The NewWave Integration Hub marks its objects simulation: true (never real money).
+      simulated: (row as { simulation?: unknown }).simulation === true,
       metadata: stripeMetadata(row.metadata),
     } satisfies Record<string, unknown>,
     sourceCreatedAt: new Date(Number(row.created) * 1000),

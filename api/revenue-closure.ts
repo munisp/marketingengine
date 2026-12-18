@@ -19,7 +19,7 @@ import { getDb } from "./queries/connection";
 import { acceptedAgreement, recalculateSaleAssessment, requireReadyProfile } from "./revenue-engine";
 
 type Metadata = Record<string, string>;
-type IntentPayload = { status: string; amount: number; amountReceived: number; currency: string; livemode: boolean; metadata: Metadata };
+type IntentPayload = { status: string; amount: number; amountReceived: number; currency: string; livemode: boolean; simulated: boolean; metadata: Metadata };
 type ChargePayload = { status: string; paid: boolean; paymentIntent: string; amount: number; amountCaptured: number; currency: string; livemode: boolean };
 type BalancePayload = { status: string; amount: number; net: number; fee: number; currency: string; type: string; source: string | null };
 
@@ -35,15 +35,24 @@ function positiveMetadataId(value: string | undefined): number | null {
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
 }
+/**
+ * Live Stripe money only, unless MARKETING_ACCEPT_SIMULATED_RECEIPTS=true (dev): then receipts the NewWave Integration
+ * Hub marks as simulated also count, and every sale, settlement and collection made from them is labelled SIMULATED.
+ * Stripe test-mode objects (livemode false, not simulated) are never accepted.
+ */
+export function acceptsReceipt(payload: Record<string, unknown>, env: NodeJS.ProcessEnv = process.env): boolean {
+  return payload.livemode === true || (env.MARKETING_ACCEPT_SIMULATED_RECEIPTS === "true" && payload.simulated === true);
+}
+const SIMULATED = "SIMULATED (Integration Hub, no real money): ";
 function intentPayload(row: ConnectorRecord): IntentPayload | null {
   const payload = objectPayload(row);
-  return payload.status === "succeeded" && payload.livemode === true && integer(payload.amount) && payload.amount > 0 && integer(payload.amountReceived) && payload.amountReceived > 0 && typeof payload.currency === "string"
-    ? { status: payload.status, amount: payload.amount, amountReceived: payload.amountReceived, currency: payload.currency, livemode: true, metadata: metadata(payload) } : null;
+  return payload.status === "succeeded" && acceptsReceipt(payload) && integer(payload.amount) && payload.amount > 0 && integer(payload.amountReceived) && payload.amountReceived > 0 && typeof payload.currency === "string"
+    ? { status: payload.status, amount: payload.amount, amountReceived: payload.amountReceived, currency: payload.currency, livemode: payload.livemode === true, simulated: payload.simulated === true, metadata: metadata(payload) } : null;
 }
 function chargePayload(row: ConnectorRecord): ChargePayload | null {
   const payload = objectPayload(row);
-  return payload.status === "succeeded" && payload.paid === true && payload.livemode === true && typeof payload.paymentIntent === "string" && integer(payload.amount) && integer(payload.amountCaptured) && typeof payload.currency === "string"
-    ? { status: payload.status, paid: true, paymentIntent: payload.paymentIntent, amount: payload.amount, amountCaptured: payload.amountCaptured, currency: payload.currency, livemode: true } : null;
+  return payload.status === "succeeded" && payload.paid === true && acceptsReceipt(payload) && typeof payload.paymentIntent === "string" && integer(payload.amount) && integer(payload.amountCaptured) && typeof payload.currency === "string"
+    ? { status: payload.status, paid: true, paymentIntent: payload.paymentIntent, amount: payload.amount, amountCaptured: payload.amountCaptured, currency: payload.currency, livemode: payload.livemode === true } : null;
 }
 function balancePayload(row: ConnectorRecord): BalancePayload | null {
   const payload = objectPayload(row);
@@ -102,7 +111,7 @@ export async function synchronizeStripeRevenue(profile: MarketProfile, actorId: 
       paymentReference: chargeEntry.row.externalId,
       customerReference: meta.customer_reference,
       campaignId,
-      description: `Stripe PaymentIntent ${intentRow.externalId}; source-normalized and fully captured`,
+      description: `${intent.simulated ? SIMULATED : ""}Stripe PaymentIntent ${intentRow.externalId}; source-normalized and fully captured`,
     }, "stripe");
     const settlement = await insertLaunchpadSettlement(profile, {
       settlementReference: balanceEntry.row.externalId,
@@ -167,8 +176,10 @@ export async function reconcileStatementCollections(workspaceId: number, stateme
   const status = statement.status === "void" || statement.status === "disputed" ? statement.status : statement.feeMinor > 0 && collectedMinor >= statement.feeMinor ? "paid" : collectedMinor > 0 ? "partially_paid" : "issued";
   const updated = (await db.update(revenueStatements).set({ status, collectionUpdatedAt: new Date() }).where(and(eq(revenueStatements.workspaceId, workspaceId), eq(revenueStatements.id, statement.id))).returning())[0];
   if (status === "paid") await db.update(statementPaymentLinks).set({ status: "completed", completedAt: new Date() }).where(and(eq(statementPaymentLinks.workspaceId, workspaceId), eq(statementPaymentLinks.statementId, statement.id), eq(statementPaymentLinks.status, "accepted")));
-  await recordAudit({ workspaceId, actorId, action: "revenue.statement_collections_reconciled", entityType: "revenue_statement", entityId: statement.id, metadata: { added, rejected, collectedMinor, feeMinor: statement.feeMinor, status, manuallyMarkedPaid: false } });
-  return { statement: updated, collectedMinor, outstandingMinor: Math.max(0, statement.feeMinor - collectedMinor), added, rejected, message: status === "paid" ? "Normalized live Stripe receipts cover the full statement fee." : "Collection evidence was reconciled; the statement remains outstanding until full coverage." };
+  const simulatedReceipts = intents.filter((row) => { const i = intentPayload(row); return i?.simulated && i.metadata.statement_id === String(statement.id); }).length;
+  await recordAudit({ workspaceId, actorId, action: "revenue.statement_collections_reconciled", entityType: "revenue_statement", entityId: statement.id, metadata: { added, rejected, collectedMinor, feeMinor: statement.feeMinor, status, manuallyMarkedPaid: false, simulatedReceipts } });
+  const what = simulatedReceipts ? `${SIMULATED}Normalized Integration Hub receipts` : "Normalized live Stripe receipts";
+  return { statement: updated, collectedMinor, outstandingMinor: Math.max(0, statement.feeMinor - collectedMinor), added, rejected, simulatedReceipts, message: status === "paid" ? `${what} cover the full statement fee.` : "Collection evidence was reconciled; the statement remains outstanding until full coverage." };
 }
 
 async function ownedConnection(workspaceId: number, connectionId: number, provider: string) {
