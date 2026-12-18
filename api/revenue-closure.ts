@@ -15,7 +15,7 @@ import { insertLaunchpadSale, insertLaunchpadSettlement, reconcileMarketProfile 
 import { openSecret } from "./credential-vault";
 import { requireTenantSecret } from "./providers/tenant";
 import { createStripeStatementCheckout, sendStatementEmail } from "./providers/revenue-closure";
-import { getDb } from "./queries/connection";
+import { getDb, withSavepoint } from "./queries/connection";
 import { acceptedAgreement, recalculateSaleAssessment, requireReadyProfile } from "./revenue-engine";
 
 type Metadata = Record<string, string>;
@@ -206,9 +206,12 @@ export async function createStatementPaymentLink(input: { workspaceId: number; s
   try {
     const { connection, secret } = await ownedConnection(input.workspaceId, input.connectionId, "stripe");
     const created = await createStripeStatementCheckout({ connection, secret, statement: { ...statement, feeMinor: outstanding }, successUrl: input.successUrl, cancelUrl: input.cancelUrl, onExternalCall: () => { externalCallMade = true; } });
-    const saved = (await db.insert(statementPaymentLinks).values({ workspaceId: input.workspaceId, statementId: statement.id, connectionId: connection.id, externalSessionId: created.externalSessionId, paymentUrl: created.paymentUrl, status: "accepted", externalCallMade: true, idempotencyKey: input.idempotencyKey, createdBy: input.actorId }).returning())[0];
-    await recordAudit({ workspaceId: input.workspaceId, actorId: input.actorId, action: "revenue.statement_checkout_accepted", entityType: "revenue_statement", entityId: statement.id, metadata: { externalSessionId: created.externalSessionId, outstandingMinor: outstanding, paymentCompleted: false } });
-    return saved;
+    // In a savepoint: if the database refuses the link, the catch below can still record the failure.
+    return await withSavepoint(async () => {
+      const saved = (await db.insert(statementPaymentLinks).values({ workspaceId: input.workspaceId, statementId: statement.id, connectionId: connection.id, externalSessionId: created.externalSessionId, paymentUrl: created.paymentUrl, status: "accepted", externalCallMade: true, idempotencyKey: input.idempotencyKey, createdBy: input.actorId }).returning())[0];
+      await recordAudit({ workspaceId: input.workspaceId, actorId: input.actorId, action: "revenue.statement_checkout_accepted", entityType: "revenue_statement", entityId: statement.id, metadata: { externalSessionId: created.externalSessionId, outstandingMinor: outstanding, paymentCompleted: false } });
+      return saved;
+    });
   } catch (error) {
     const reason = error instanceof Error ? error.message : "Stripe checkout creation failed";
     const saved = (await db.insert(statementPaymentLinks).values({ workspaceId: input.workspaceId, statementId: statement.id, connectionId: input.connectionId, status: "failed", externalCallMade, failureReason: reason.slice(0, 2000), idempotencyKey: input.idempotencyKey, createdBy: input.actorId }).returning())[0];
