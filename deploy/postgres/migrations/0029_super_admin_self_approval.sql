@@ -10,6 +10,8 @@
 -- cannot claim it. It is true only when approver = author AND that user is a super admin at the time of writing.
 -- The independence checks become "approver <> author OR self_approved".
 
+BEGIN;
+
 CREATE OR REPLACE FUNCTION mark_super_admin_self_approval() RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -93,3 +95,5 @@ ALTER TABLE creatives ADD CONSTRAINT creative_independent_approval CHECK (
     AND (reviewed_by <> owner_id OR self_approved)
   )
 );
+
+COMMIT;

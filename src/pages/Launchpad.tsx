@@ -417,16 +417,17 @@ export default function Launchpad() {
   const liteMutation = trpc.launchpad.setLiteMode.useMutation({ onSuccess: async () => { await query.refetch(); } });
   // Open on the guide this workspace activated (most recent first), not on the first category of the list.
   // Only once per workspace, so a person who then picks another category is not pulled back.
-  const openedFor = useRef<number | null>(null);
+  // Adjusted during render (React's pattern for state that follows loaded data), not in an effect.
+  const [openedFor, setOpenedFor] = useState<number | null>(null);
   const activatedProfiles = query.data?.profiles;
-  useEffect(() => {
-    if (!activatedProfiles || workspaceId === null || openedFor.current === workspaceId) return;
-    openedFor.current = workspaceId;
-    if (activatedProfiles.some((item) => item.countryCode === countryCode && item.domainId === domainId)) return;
-    const latest = [...activatedProfiles].filter((item) => item.status === "active" && getDomainBlueprint(item.countryCode, item.domainId))
-      .sort((a, b) => new Date(b.activatedAt ?? 0).getTime() - new Date(a.activatedAt ?? 0).getTime())[0];
-    if (latest) { setCountryCode(latest.countryCode); setDomainId(latest.domainId); }
-  }, [activatedProfiles, workspaceId, countryCode, domainId]);
+  if (activatedProfiles && workspaceId !== null && openedFor !== workspaceId) {
+    setOpenedFor(workspaceId);
+    if (!activatedProfiles.some((item) => item.countryCode === countryCode && item.domainId === domainId)) {
+      const latest = [...activatedProfiles].filter((item) => item.status === "active" && getDomainBlueprint(item.countryCode, item.domainId))
+        .sort((a, b) => new Date(b.activatedAt ?? 0).getTime() - new Date(a.activatedAt ?? 0).getTime())[0];
+      if (latest) { setCountryCode(latest.countryCode); setDomainId(latest.domainId); }
+    }
+  }
   if (query.isLoading) return <LoadingState label="Loading your guided market workspace…" />;
   if (query.error) return <ErrorState error={query.error} />;
   if (!query.data) return null;
